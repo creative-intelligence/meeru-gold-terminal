@@ -726,16 +726,14 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const recentSlice = c5m.length >= 4 ? c5m.slice(-4, -1) : [cClosed];
   const recentLow = Math.min(...recentSlice.map((c) => c.low));
   const recentHigh = Math.max(...recentSlice.map((c) => c.high));
-
-  const sslSwept = recentLow <= effBottom + 0.5 || recentLow <= ltfPts.range_bottom + 0.5;
-  const bslSwept = recentHigh >= effTop - 0.5 || recentHigh >= ltfPts.range_top - 0.5;
-  const bull5m = cClosed.close > cClosed.open && cClosed.close >= effBottom;
-  const bear5m = cClosed.close < cClosed.open && cClosed.close <= effTop;
+  const priorWin = c5m.length >= 8 ? c5m.slice(-8, -2) : recentSlice;
+  const priorLow = Math.min(...priorWin.map((c) => c.low));
+  const priorHigh = Math.max(...priorWin.map((c) => c.high));
 
   let hasTrade = false;
   const direction: 'BUY' | 'SELL' = unified4hTrend === 'BEARISH' ? 'SELL' : 'BUY';
   let setupName = `Scanning ${direction} Setup (4H ${unified4hTrend} Locked)`;
-  let entry = price;
+  const entry = price;
   let sl = price;
   let beTrigger = price;
   let tp1 = ltfPts.equilibrium_50;
@@ -747,33 +745,52 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const discountZoneMax = effBottom + effSpan * 0.35;
 
   const nearbySellPoi = (ranges.key_points || []).find(
-    (kp: any) => ['4H_OB_SUPPLY', 'MAJOR_RESISTANCE', 'SR_FLIP'].includes(kp.kind) && Math.max(price, recentHigh) >= kp.zone_low - 1 && Math.max(price, recentHigh) <= kp.zone_high + 1
+    (kp: any) => ['4H_OB_SUPPLY', 'MAJOR_RESISTANCE', 'SR_FLIP'].includes(kp.kind) && recentHigh >= kp.zone_low - 1.5 && recentHigh <= kp.zone_high + 1.5 && price >= kp.zone_low - 3.0
   );
   const nearbyBuyPoi = (ranges.key_points || []).find(
-    (kp: any) => ['4H_OB_DEMAND', 'MAJOR_SUPPORT', 'SR_FLIP'].includes(kp.kind) && Math.min(price, recentLow) >= kp.zone_low - 1 && Math.min(price, recentLow) <= kp.zone_high + 1
+    (kp: any) => ['4H_OB_DEMAND', 'MAJOR_SUPPORT', 'SR_FLIP'].includes(kp.kind) && recentLow >= kp.zone_low - 1.5 && recentLow <= kp.zone_high + 1.5 && price <= kp.zone_high + 3.0
   );
+
+  const poiSslSwept = Boolean(nearbyBuyPoi) && (recentLow <= nearbyBuyPoi.zone_high + 0.5 || recentLow <= priorLow + 0.5);
+  const poiBslSwept = Boolean(nearbySellPoi) && (recentHigh >= nearbySellPoi.zone_low - 0.5 || recentHigh >= priorHigh - 0.5);
+
+  const sslSwept = recentLow <= effBottom + 0.5 || recentLow <= ltfPts.range_bottom + 0.5 || poiSslSwept;
+  const bslSwept = recentHigh >= effTop - 0.5 || recentHigh >= ltfPts.range_top - 0.5 || poiBslSwept;
+  const bull5m = cClosed.close > cClosed.open && (cClosed.close >= effBottom || Boolean(nearbyBuyPoi));
+  const bear5m = cClosed.close < cClosed.open && (cClosed.close <= effTop || Boolean(nearbySellPoi));
+
+  const downTargets = [effBottom, h4Multi.range_bottom, ...(ranges.key_points || []).map((k: any) => k.price)]
+    .filter((p: number) => p <= entry - 5.0)
+    .sort((a: number, b: number) => b - a);
+  const validSellTp2 = downTargets[0] ?? Number((entry - Math.max(effSpan * 0.8, 10)).toFixed(2));
+
+  const upTargets = [effTop, h4Multi.range_top, ...(ranges.key_points || []).map((k: any) => k.price)]
+    .filter((p: number) => p >= entry + 5.0)
+    .sort((a: number, b: number) => a - b);
+  const validBuyTp2 = upTargets[0] ?? Number((entry + Math.max(effSpan * 0.8, 10)).toFixed(2));
 
   if (direction === 'SELL') {
     const inSellEdge = price >= premiumZoneMin || recentHigh >= effTop - 1.0 || Boolean(nearbySellPoi);
-    if (newsOk && htfAligned && inSellEdge && bslSwept && bear5m && price - effBottom >= 4.0) {
+    if (newsOk && htfAligned && inSellEdge && bslSwept && bear5m && entry - validSellTp2 >= 4.0) {
       hasTrade = true;
-      setupName = `Meiraj Autonomous ${nearbySellPoi?.label || 'Range Top'} Short (Target ${effBottom.toFixed(2)})`;
+      const poiTag = nearbySellPoi?.label || 'Range Top Supply';
+      setupName = `Meiraj Autonomous ${poiTag} Short (Target ${validSellTp2.toFixed(2)})`;
       sl = Number(Math.min(Math.max(recentHigh, cClosed.high) + 1.8, price + 6.0).toFixed(2));
       beTrigger = Number((price - 3.0).toFixed(2));
-      tp1 = Number(Math.min(ltfPts.equilibrium_50, price - 4.5).toFixed(2));
-      tp2 = effBottom;
-      modeLabel = `4H Bearish Aligned • Sell Range Top ➔ 50% TP1 (${tp1.toFixed(2)}) ➔ TP2 (${tp2.toFixed(2)})`;
+      tp2 = Number(validSellTp2.toFixed(2));
+      tp1 = Number((entry - Math.max((entry - tp2) * 0.45, 4.5)).toFixed(2));
+      modeLabel = `4H+1H Bearish Aligned • Short ${poiTag} ➔ TP1 (${tp1.toFixed(2)}) ➔ TP2 (${tp2.toFixed(2)})`;
       waitingReason = '🔥 SELL SETUP CONFIRMED: 4H & 1H Bearish + BSL Sweep + Bearish 5M Close!';
     } else {
       sl = Number(Math.min(Math.max(ltfPts.wick_high_bsl, effTop) + 2.0, effTop + 6.0).toFixed(2));
       beTrigger = Number((price - 3.0).toFixed(2));
-      tp1 = ltfPts.equilibrium_50;
-      tp2 = effBottom;
+      tp2 = Number(validSellTp2.toFixed(2));
+      tp1 = Number((entry - Math.max((entry - tp2) * 0.45, 4.5)).toFixed(2));
       modeLabel = !newsOk
         ? 'NEWS TIME • NO TRADING'
         : !htfAligned
         ? `HTF Conflict (4H ${unified4hTrend} vs 1H ${h1Bias.bias}) — Wait`
-        : `Wait for SELL Edge (${effTop.toFixed(2)}) • Counter-Trend BUY Blocked`;
+        : 'Wait for SELL Edge / POI • Counter-Trend BUY Blocked';
       waitingReason = !newsOk
         ? browserNews.lockout_reason
         : !htfAligned
@@ -781,35 +798,42 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
         : !inSellEdge
         ? `4H & 1H bias is BEARISH (Buys blocked). Wait for price (${price.toFixed(2)}) to reach Range Top (${effTop.toFixed(2)}) / Premium (${premiumZoneMin.toFixed(2)}+) and reject bearish on 5M.`
         : bslSwept && cForming.close < cForming.open
-        ? `Range Top (${effTop.toFixed(2)}) swept and current 5M candle is forming bearish. Waiting for candle close confirmation.`
-        : `Price (${price.toFixed(2)}) is near upper zone — waiting for Range Top sweep + closed 5M bearish rejection.`;
+        ? `Supply swept near ${recentHigh.toFixed(2)} and live 5M candle is forming bearish. Waiting for candle close.`
+        : `Price (${price.toFixed(2)}) is at ${nearbySellPoi?.label || 'upper supply edge'} — waiting for BSL sweep + closed 5M bearish rejection.`;
     }
   } else {
     const inBuyEdge = price <= discountZoneMax || recentLow <= effBottom + 1.0 || Boolean(nearbyBuyPoi);
-    if (newsOk && htfAligned && inBuyEdge && sslSwept && bull5m && effTop - price >= 4.0) {
+    if (newsOk && htfAligned && inBuyEdge && sslSwept && bull5m && validBuyTp2 - entry >= 4.0) {
       hasTrade = true;
-      setupName = `Meiraj Autonomous ${nearbyBuyPoi?.label || 'Range Bottom'} Long (Target ${effTop.toFixed(2)})`;
+      const poiTag = nearbyBuyPoi?.label || 'Range Bottom Demand';
+      setupName = `Meiraj Autonomous ${poiTag} Long (Target ${validBuyTp2.toFixed(2)})`;
       sl = Number(Math.max(Math.min(recentLow, cClosed.low) - 1.8, price - 6.0).toFixed(2));
       beTrigger = Number((price + 3.0).toFixed(2));
-      tp1 = Number(Math.max(ltfPts.equilibrium_50, price + 4.5).toFixed(2));
-      tp2 = effTop;
-      modeLabel = `4H Bullish Aligned • Buy Range Bottom ➔ 50% TP1 (${tp1.toFixed(2)}) ➔ TP2 (${tp2.toFixed(2)})`;
+      tp2 = Number(validBuyTp2.toFixed(2));
+      tp1 = Number((entry + Math.max((tp2 - entry) * 0.45, 4.5)).toFixed(2));
+      modeLabel = `4H+1H Bullish Aligned • Long ${poiTag} ➔ TP1 (${tp1.toFixed(2)}) ➔ TP2 (${tp2.toFixed(2)})`;
       waitingReason = '🔥 BUY SETUP CONFIRMED: 4H & 1H Bullish + SSL Sweep + Bullish 5M Close!';
     } else {
       sl = Number(Math.max(Math.min(ltfPts.wick_low_ssl, effBottom) - 2.0, effBottom - 6.0).toFixed(2));
       beTrigger = Number((price + 3.0).toFixed(2));
-      tp1 = ltfPts.equilibrium_50;
-      tp2 = effTop;
+      tp2 = Number(validBuyTp2.toFixed(2));
+      tp1 = Number((entry + Math.max((tp2 - entry) * 0.45, 4.5)).toFixed(2));
       modeLabel = !newsOk
         ? 'NEWS TIME • NO TRADING'
         : !htfAligned
         ? `HTF Conflict (4H ${unified4hTrend} vs 1H ${h1Bias.bias}) — Wait`
-        : `Wait for BUY Edge (${effBottom.toFixed(2)}) • Counter-Trend SELL Blocked`;
+        : 'Wait for BUY POI / Pullback • Counter-Trend SELL Blocked';
+      const nearestSup = [...(ranges.key_points || [])].sort((a: any, b: any) => b.price - a.price).find((k: any) => k.price <= price);
+      const pullbackTxt = nearestSup ? `${nearestSup.label} (${nearestSup.zone_low.toFixed(2)}–${nearestSup.zone_high.toFixed(2)})` : `Discount (${discountZoneMax.toFixed(2)})`;
       waitingReason = !newsOk
         ? browserNews.lockout_reason
         : !htfAligned
         ? `HTF Mismatch: 4H is ${unified4hTrend} while 1H is ${h1Bias.bias}. Waiting for both to align BULLISH.`
-        : `4H & 1H bias is BULLISH (Sells blocked). Wait for price (${price.toFixed(2)}) to reach Discount Edge (${effBottom.toFixed(2)}) with a closed 5M bullish confirmation.`;
+        : !inBuyEdge
+        ? `4H & 1H bias is BULLISH (Sells blocked). Wait for pullback to ${pullbackTxt} with a closed 5M bullish confirmation.`
+        : sslSwept && cForming.close > cForming.open
+        ? `SSL swept near ${recentLow.toFixed(2)} and live 5M candle is forming bullish. Waiting for candle close.`
+        : `Price (${price.toFixed(2)}) is testing ${nearbyBuyPoi?.label || 'demand edge'}, waiting for SSL sweep + closed 5M bullish confirmation.`;
     }
   }
 
@@ -819,6 +843,16 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const poiHit = direction === 'SELL' ? nearbySellPoi : nearbyBuyPoi;
   const edgePass = direction === 'SELL' ? price >= premiumZoneMin || Boolean(nearbySellPoi) : price <= discountZoneMax || Boolean(nearbyBuyPoi);
   const sweepPass = direction === 'SELL' ? bslSwept : sslSwept;
+
+  const nearestWatchBuy = poiHit || [...(ranges.key_points || [])].sort((a: any, b: any) => b.price - a.price).find((k: any) => k.price <= price);
+  const dynamicWatchZone =
+    direction === 'SELL'
+      ? poiHit
+        ? `${poiHit.zone_low.toFixed(2)} — ${poiHit.zone_high.toFixed(2)} (${poiHit.label}) • TP ${tp2.toFixed(2)}`
+        : `${effTop.toFixed(2)} — ${Math.max(ltfPts.wick_high_bsl, effTop).toFixed(2)} (SELL Edge) • TP ${tp2.toFixed(2)}`
+      : nearestWatchBuy
+      ? `${nearestWatchBuy.zone_low.toFixed(2)} — ${nearestWatchBuy.zone_high.toFixed(2)} (${nearestWatchBuy.label}) • TP ${tp2.toFixed(2)}`
+      : `${Math.min(ltfPts.wick_low_ssl, effBottom).toFixed(2)} — ${effBottom.toFixed(2)} (BUY Edge) • TP ${tp2.toFixed(2)}`;
 
   const setupPayload = {
     has_trade: hasTrade,
@@ -841,8 +875,8 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
     recommended_lot: 0.01,
     is_reload: false,
     waiting_reason: waitingReason,
-    watch_zone: direction === 'SELL' ? `${effTop.toFixed(2)} — ${Math.max(ltfPts.wick_high_bsl, effTop).toFixed(2)} (SELL Edge)` : `${Math.min(ltfPts.wick_low_ssl, effBottom).toFixed(2)} — ${effBottom.toFixed(2)} (BUY Edge)`,
-    required_confirmation: direction === 'SELL' ? 'BSL sweep + Bearish 5M close' : 'SSL sweep + Bullish 5M close',
+    watch_zone: dynamicWatchZone,
+    required_confirmation: direction === 'SELL' ? 'BSL sweep + Bearish 5M close' : 'SSL sweep into POI/Edge + Bullish 5M close',
     rule_checks: [
       { rule: '1. USD News Firewall (Red/Orange)', passed: newsOk, detail: browserNews.folder_state },
       { rule: `2. 4H & 1H Aligned (${direction} Only)`, passed: htfAligned, detail: `4H: ${unified4hTrend} | Daily EQ: ${dailyEq.toFixed(2)} | 1H: ${h1Bias.bias}` },

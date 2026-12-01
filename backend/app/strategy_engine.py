@@ -70,9 +70,9 @@ class MeirajStrategyEngine:
         recent_5m_slice = (candles_5m[-4:-1] if candles_5m and len(candles_5m) >= 4 else [c5_closed_1])
         recent_5m_low = min(c["low"] for c in recent_5m_slice)
         recent_5m_high = max(c["high"] for c in recent_5m_slice)
-
-        ssl_swept = recent_5m_low <= (eff_bottom + 0.50) or recent_5m_low <= (range_bottom + 0.50)
-        bsl_swept = recent_5m_high >= (eff_top - 0.50) or recent_5m_high >= (range_top - 0.50)
+        prior_5m_window = (candles_5m[-8:-2] if candles_5m and len(candles_5m) >= 8 else recent_5m_slice)
+        prior_5m_low = min(c["low"] for c in prior_5m_window)
+        prior_5m_high = max(c["high"] for c in prior_5m_window)
 
         # Strict HTF Alignment Lock: 4H & 1H must align in direction
         direction = "SELL" if h4_bias == "BEARISH" else "BUY"
@@ -97,100 +97,119 @@ class MeirajStrategyEngine:
         mode_label = ""
 
         nearby_sell_poi = next(
-            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_SUPPLY", "MAJOR_RESISTANCE", "SR_FLIP"] and (kp.zone_low - 1.0) <= max(live_px, recent_5m_high) <= (kp.zone_high + 1.0)),
+            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_SUPPLY", "MAJOR_RESISTANCE", "SR_FLIP"] and (kp.zone_low - 1.5) <= recent_5m_high <= (kp.zone_high + 1.5) and live_px >= kp.zone_low - 3.0),
             None
         )
         nearby_buy_poi = next(
-            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_DEMAND", "MAJOR_SUPPORT", "SR_FLIP"] and (kp.zone_low - 1.0) <= min(live_px, recent_5m_low) <= (kp.zone_high + 1.0)),
+            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_DEMAND", "MAJOR_SUPPORT", "SR_FLIP"] and (kp.zone_low - 1.5) <= recent_5m_low <= (kp.zone_high + 1.5) and live_px <= kp.zone_high + 3.0),
             None
         )
+
+        poi_ssl_swept = (nearby_buy_poi is not None) and (recent_5m_low <= nearby_buy_poi.zone_high + 0.50 or recent_5m_low <= prior_5m_low + 0.50)
+        poi_bsl_swept = (nearby_sell_poi is not None) and (recent_5m_high >= nearby_sell_poi.zone_low - 0.50 or recent_5m_high >= prior_5m_high - 0.50)
+
+        ssl_swept = (recent_5m_low <= (eff_bottom + 0.50)) or (recent_5m_low <= (range_bottom + 0.50)) or poi_ssl_swept
+        bsl_swept = (recent_5m_high >= (eff_top - 0.50)) or (recent_5m_high >= (range_top - 0.50)) or poi_bsl_swept
+
+        # Dynamic next structural targets (never behind entry!)
+        down_targets = sorted([eff_bottom, ranges.htf_range.range_bottom] + [kp.price for kp in ranges.key_points if kp.price <= entry - 5.0], reverse=True)
+        valid_sell_tp2 = next((p for p in down_targets if p <= entry - 5.0), round(entry - max(eff_span * 0.80, 10.0), 2))
+        up_targets = sorted([eff_top, ranges.htf_range.range_top] + [kp.price for kp in ranges.key_points if kp.price >= entry + 5.0])
+        valid_buy_tp2 = next((p for p in up_targets if p >= entry + 5.0), round(entry + max(eff_span * 0.80, 10.0), 2))
 
         if direction == "SELL":
             in_sell_edge = (live_px >= premium_zone_min) or (recent_5m_high >= eff_top - 1.0) or (nearby_sell_poi is not None)
             bear_5m_confirm = (c5_closed_1["close"] < c5_closed_1["open"]) and (
-                c5_closed_1["close"] <= eff_top or c_eval_1.is_valid_reversal_trigger or c_eval_1.is_valid_continuation_trigger
+                c5_closed_1["close"] <= eff_top or (nearby_sell_poi is not None) or c_eval_1.is_valid_reversal_trigger or c_eval_1.is_valid_continuation_trigger
             )
 
-            if news_ok and htf_aligned and in_sell_edge and bsl_swept and bear_5m_confirm and (entry - eff_bottom >= 4.0):
+            if news_ok and htf_aligned and in_sell_edge and bsl_swept and bear_5m_confirm and (entry - valid_sell_tp2 >= 4.0):
                 has_trade = True
                 trade_mode = "RANGE_TOP_SHORT"
                 poi_tag = nearby_sell_poi.label if nearby_sell_poi else "Range Top Supply"
-                setup_name = f"Meiraj Autonomous {poi_tag} Short (Target {eff_bottom:.2f})"
+                setup_name = f"Meiraj Autonomous {poi_tag} Short (Target {valid_sell_tp2:.2f})"
                 sl = round(min(max(recent_5m_high, c5_closed_1["high"]) + 1.80, entry + 6.00), 2)
                 be_trigger = round(entry - 3.00, 2)
-                tp1 = round(min(range_eq, entry - 4.50), 2)
-                tp2 = round(eff_bottom, 2)
-                mode_label = f"4H+1H Bearish Aligned • Sell Range Top ➔ 50% TP1 ({tp1:.2f}) ➔ TP2 ({tp2:.2f})"
+                tp2 = round(valid_sell_tp2, 2)
+                tp1 = round(entry - max((entry - tp2) * 0.45, 4.50), 2)
+                mode_label = f"4H+1H Bearish Aligned • Short {poi_tag} ➔ TP1 ({tp1:.2f}) ➔ TP2 ({tp2:.2f})"
                 confluences = [
                     f"MTF Structure Aligned: 4H ({h4_info['tag']}) + 1H ({h1_info['tag']})",
-                    f"BSL Swept at {recent_5m_high:.2f} near Range Top ({eff_top:.2f})",
+                    f"BSL Swept at {recent_5m_high:.2f} near {poi_tag}",
                     f"Closed 5M Bearish Confirmation ({c5_closed_1['open']:.2f} ➔ {c5_closed_1['close']:.2f})",
                     "USD News Clear (No Red/Orange Lockout)"
                 ]
             else:
                 sl = round(min(max(wick_high, eff_top) + 2.00, eff_top + 6.00), 2)
                 be_trigger = round(entry - 3.00, 2)
-                tp1 = round(range_eq, 2)
-                tp2 = round(eff_bottom, 2)
-                mode_label = "NEWS TIME • NO TRADING" if not news_ok else f"Wait for SELL Edge ({eff_top:.2f}) • Counter-Trend BUY Blocked"
+                tp2 = round(valid_sell_tp2, 2)
+                tp1 = round(entry - max((entry - tp2) * 0.45, 4.50), 2)
+                mode_label = "NEWS TIME • NO TRADING" if not news_ok else f"Wait for SELL Edge / POI • Counter-Trend BUY Blocked"
                 if not news_ok:
                     waiting_reason = news.lockout_reason
                 elif not htf_aligned:
                     waiting_reason = f"HTF Mismatch: 4H is {h4_bias} while 1H is {h1_info['bias']}. Waiting for both to align BEARISH before selling."
                 elif not in_sell_edge:
                     waiting_reason = (
-                        f"4H & 1H bias is BEARISH (Buys blocked). Price ({live_px:.2f}) is in mid/low zone — "
-                        f"wait for price to reach Range Top ({eff_top:.2f}) / Premium ({premium_zone_min:.2f}+) and reject bearish on 5M."
+                        f"4H & 1H bias is BEARISH (Buys blocked). Wait for price ({live_px:.2f}) to pull up to Range Top ({eff_top:.2f}) / Premium ({premium_zone_min:.2f}+) with 5M bearish rejection."
                     )
                 elif bsl_swept and c5_forming["close"] < c5_forming["open"]:
                     waiting_reason = (
-                        f"Range Top ({eff_top:.2f}) swept and current 5M candle is forming bearish "
-                        f"({c5_forming['open']:.2f} ➔ {c5_forming['close']:.2f}). Waiting for 5M candle close confirmation."
+                        f"Supply swept near {recent_5m_high:.2f} and current 5M candle is forming bearish "
+                        f"({c5_forming['open']:.2f} ➔ {c5_forming['close']:.2f}). Waiting for 5M candle close."
                     )
                 else:
+                    zone_txt = nearby_sell_poi.label if nearby_sell_poi else "upper supply edge"
                     waiting_reason = (
-                        f"Price ({live_px:.2f}) is near upper zone, but closed 5M candle ({c5_closed_1['open']:.2f} ➔ {c5_closed_1['close']:.2f}) "
-                        f"has not confirmed a bearish sweep rejection yet."
+                        f"Price ({live_px:.2f}) is at {zone_txt}, waiting for BSL sweep + closed 5M bearish rejection."
                     )
         else:
             in_buy_edge = (live_px <= discount_zone_max) or (recent_5m_low <= eff_bottom + 1.0) or (nearby_buy_poi is not None)
             bull_5m_confirm = (c5_closed_1["close"] > c5_closed_1["open"]) and (
-                c5_closed_1["close"] >= eff_bottom or c_eval_1.is_valid_reversal_trigger or c_eval_1.is_valid_continuation_trigger
+                c5_closed_1["close"] >= eff_bottom or (nearby_buy_poi is not None) or c_eval_1.is_valid_reversal_trigger or c_eval_1.is_valid_continuation_trigger
             )
 
-            if news_ok and htf_aligned and in_buy_edge and ssl_swept and bull_5m_confirm and (eff_top - entry >= 4.0):
+            if news_ok and htf_aligned and in_buy_edge and ssl_swept and bull_5m_confirm and (valid_buy_tp2 - entry >= 4.0):
                 has_trade = True
                 trade_mode = "RANGE_BOTTOM_LONG"
                 poi_tag = nearby_buy_poi.label if nearby_buy_poi else "Range Bottom Demand"
-                setup_name = f"Meiraj Autonomous {poi_tag} Long (Target {eff_top:.2f})"
+                setup_name = f"Meiraj Autonomous {poi_tag} Long (Target {valid_buy_tp2:.2f})"
                 sl = round(max(min(recent_5m_low, c5_closed_1["low"]) - 1.80, entry - 6.00), 2)
                 be_trigger = round(entry + 3.00, 2)
-                tp1 = round(max(range_eq, entry + 4.50), 2)
-                tp2 = round(eff_top, 2)
-                mode_label = f"4H+1H Bullish Aligned • Buy Range Bottom ➔ 50% TP1 ({tp1:.2f}) ➔ TP2 ({tp2:.2f})"
+                tp2 = round(valid_buy_tp2, 2)
+                tp1 = round(entry + max((tp2 - entry) * 0.45, 4.50), 2)
+                mode_label = f"4H+1H Bullish Aligned • Long {poi_tag} ➔ TP1 ({tp1:.2f}) ➔ TP2 ({tp2:.2f})"
                 confluences = [
                     f"MTF Structure Aligned: 4H ({h4_info['tag']}) + 1H ({h1_info['tag']})",
-                    f"SSL Swept at {recent_5m_low:.2f} near Range Bottom ({eff_bottom:.2f})",
+                    f"SSL Swept at {recent_5m_low:.2f} near {poi_tag}",
                     f"Closed 5M Bullish Confirmation ({c5_closed_1['open']:.2f} ➔ {c5_closed_1['close']:.2f})",
                     "USD News Clear (No Red/Orange Lockout)"
                 ]
             else:
                 sl = round(max(min(wick_low, eff_bottom) - 2.00, eff_bottom - 6.00), 2)
                 be_trigger = round(entry + 3.00, 2)
-                tp1 = round(range_eq, 2)
-                tp2 = round(eff_top, 2)
-                mode_label = "NEWS TIME • NO TRADING" if not news_ok else f"Wait for BUY Edge ({eff_bottom:.2f}) • Counter-Trend SELL Blocked"
+                tp2 = round(valid_buy_tp2, 2)
+                tp1 = round(entry + max((tp2 - entry) * 0.45, 4.50), 2)
+                mode_label = "NEWS TIME • NO TRADING" if not news_ok else "Wait for BUY POI / Pullback • Counter-Trend SELL Blocked"
+                nearest_sup = next((kp for kp in sorted(ranges.key_points, key=lambda x: x.price, reverse=True) if kp.price <= live_px), None)
+                pullback_target = f"{nearest_sup.label} ({nearest_sup.zone_low:.2f}–{nearest_sup.zone_high:.2f})" if nearest_sup else f"Discount ({discount_zone_max:.2f})"
                 if not news_ok:
                     waiting_reason = news.lockout_reason
                 elif not htf_aligned:
                     waiting_reason = f"HTF Mismatch: 4H is {h4_bias} while 1H is {h1_info['bias']}. Waiting for both to align BULLISH before buying."
                 elif not in_buy_edge:
                     waiting_reason = (
-                        f"4H & 1H bias is BULLISH (Sells blocked). Wait for price ({live_px:.2f}) to pull back into Discount ({discount_zone_max:.2f}) with a 5M bullish close."
+                        f"4H & 1H bias is BULLISH (Sells blocked). Price ({live_px:.2f}) extended — wait for pullback to {pullback_target} with 5M bullish close."
+                    )
+                elif ssl_swept and c5_forming["close"] > c5_forming["open"]:
+                    waiting_reason = (
+                        f"SSL swept near {recent_5m_low:.2f} and live 5M candle is forming bullish "
+                        f"({c5_forming['open']:.2f} ➔ {c5_forming['close']:.2f}). Waiting for 5M candle close."
                     )
                 else:
+                    zone_txt = nearby_buy_poi.label if nearby_buy_poi else "demand edge"
                     waiting_reason = (
-                        f"Price ({live_px:.2f}) is in Discount Zone. Waiting for SSL sweep + closed 5M bullish confirmation."
+                        f"Price ({live_px:.2f}) is testing {zone_txt}, waiting for SSL sweep + closed 5M bullish confirmation."
                     )
 
         risk_pips = round(abs(entry - sl) * 10, 1)
@@ -209,15 +228,18 @@ class MeirajStrategyEngine:
             {"rule": "4. Closed 5M Confirmation", "passed": has_trade, "detail": f"Closed: {c5_closed_1['open']:.2f}➔{c5_closed_1['close']:.2f} | Live: {c5_forming['close']:.2f}"},
         ]
 
-        watch_zone = (
-            f"{eff_top:.2f} — {max(wick_high, eff_top):.2f} (SELL Supply Edge • TP {eff_bottom:.2f})"
-            if direction == "SELL"
-            else f"{min(wick_low, eff_bottom):.2f} — {eff_bottom:.2f} (BUY Demand Edge • TP {eff_top:.2f})"
-        )
+        if direction == "SELL":
+            active_zone_str = f"{poi_hit.zone_low:.2f} — {poi_hit.zone_high:.2f} ({poi_hit.label})" if poi_hit else f"{eff_top:.2f} — {max(wick_high, eff_top):.2f} (SELL Supply Edge)"
+            watch_zone = f"{active_zone_str} • TP {tp2:.2f}"
+        else:
+            nearest_watch_buy = poi_hit or next((kp for kp in sorted(ranges.key_points, key=lambda x: x.price, reverse=True) if kp.price <= live_px), None)
+            active_zone_str = f"{nearest_watch_buy.zone_low:.2f} — {nearest_watch_buy.zone_high:.2f} ({nearest_watch_buy.label})" if nearest_watch_buy else f"{min(wick_low, eff_bottom):.2f} — {eff_bottom:.2f} (BUY Demand Edge)"
+            watch_zone = f"{active_zone_str} • TP {tp2:.2f}"
+
         req_confirm = (
-            "Wait for a sweep above Range Top followed by a closed BEARISH 5M candle"
+            "Wait for a sweep above Range Top / Supply POI followed by a closed BEARISH 5M candle"
             if direction == "SELL"
-            else "Wait for a sweep below Range Bottom followed by a closed BULLISH 5M candle"
+            else "Wait for a sweep into Demand POI / Range Bottom followed by a closed BULLISH 5M candle"
         )
 
         setup_payload = {
