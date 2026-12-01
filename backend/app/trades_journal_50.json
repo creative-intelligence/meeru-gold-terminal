@@ -1,7 +1,7 @@
 {
   "total_target": 50,
-  "completed_count": 1,
-  "last_trade_candle_ts": 1796103300000,
+  "completed_count": 2,
+  "last_trade_candle_ts": 1796112600000,
   "last_scan_status": "NO_TRADE_WAITING",
   "active_trade": null,
   "completed_trades": [
@@ -22,7 +22,25 @@
       "pnl_usd": -0.49,
       "entry_time": "2026-12-01 10:39 PKT",
       "exit_time": "2026-12-01 10:46 PKT"
+    },
+    {
+      "trade_number": 2,
+      "trade_id": "MEIRAJ_002",
+      "symbol": "OANDA:XAUUSD",
+      "direction": "BUY",
+      "setup_name": "Meiraj MTF-Aligned Range Bottom Long (Target 3649.49) (#2/50)",
+      "entry_price": 3644.45,
+      "exit_price": 3644.45,
+      "sl_price": 3639.34,
+      "tp1": 3648.95,
+      "tp2": 3649.49,
+      "lot_size": 0.01,
+      "outcome": "BREAK_EVEN",
+      "final_pips": 0.0,
+      "pnl_usd": 0.0,
+      "entry_time": "2026-12-01 13:15 PKT",
+      "exit_time": "2026-12-01 13:26 PKT"
     }
   ],
-  "last_updated": "2026-12-01 13:04:18 PKT"
+  "last_updated": "2026-12-01 13:35:43 PKT"
 }

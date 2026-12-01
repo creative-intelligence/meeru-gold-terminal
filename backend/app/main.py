@@ -215,7 +215,7 @@ if (_FRONTEND_DIST / "assets").exists():
 
 @app.get("/{full_path:path}")
 def serve_spa_fallback(full_path: str):
-    if full_path.startswith("api/") or full_path == "ws":
+    if full_path.startswith("api/") or full_path == "ws" or full_path.startswith("gradio"):
         raise HTTPException(status_code=404, detail="Not Found")
     candidate = (_FRONTEND_DIST / full_path).resolve()
     if _FRONTEND_DIST.exists() and str(candidate).startswith(str(_FRONTEND_DIST.resolve())) and candidate.is_file():
