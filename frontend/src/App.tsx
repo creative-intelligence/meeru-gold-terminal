@@ -204,22 +204,33 @@ export const App: React.FC = () => {
 
         {/* Action Controls & Theme Toggle */}
         <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Light / Dark Mode Toggle Switch */}
+          {/* Light / Dark Mode Toggle Switch (Shows target mode: 'Light' in dark mode, 'Dark' in light mode) */}
           <button
             onClick={() => setTheme(prev => prev === 'dark' ? 'light' : 'dark')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-bold transition-all shadow-sm ${
+            role="switch"
+            aria-checked={theme === 'dark'}
+            className={`flex items-center gap-2 px-2.5 py-1 rounded-full border text-xs font-bold transition-all shadow-sm ${
               theme === 'dark'
-                ? 'bg-institutional-800 border-institutional-600 text-gold-400 hover:bg-institutional-750'
-                : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+                ? 'bg-institutional-800 border-institutional-600 text-amber-300 hover:bg-institutional-750'
+                : 'bg-slate-200 border-slate-300 text-slate-800 hover:bg-slate-300'
             }`}
-            title="Toggle Light / Dark Mode"
+            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           >
+            <span className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+              theme === 'dark' ? 'bg-amber-400' : 'bg-slate-600'
+            }`}>
+              <span className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                theme === 'dark' ? 'translate-x-3.5' : 'translate-x-0.5'
+              }`} />
+            </span>
             {theme === 'dark' ? (
-              <Moon className="w-3.5 h-3.5 text-gold-400" />
+              <Sun className="w-3.5 h-3.5 text-amber-400" />
             ) : (
-              <Sun className="w-3.5 h-3.5 text-amber-500" />
+              <Moon className="w-3.5 h-3.5 text-slate-700" />
             )}
-            <span className="hidden sm:inline font-mono text-[11px]">{theme === 'dark' ? 'Dark' : 'Light'}</span>
+            <span className="font-mono text-[11px] font-extrabold">
+              {theme === 'dark' ? 'Light' : 'Dark'}
+            </span>
           </button>
 
           <button
