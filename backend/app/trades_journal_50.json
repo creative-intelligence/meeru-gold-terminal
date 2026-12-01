@@ -2,7 +2,7 @@
   "total_target": 50,
   "completed_count": 2,
   "last_trade_candle_ts": 1796117100000,
-  "last_scan_status": "TRADE_#3_ACTIVE",
+  "last_scan_status": "SCANNING_LIVE_MARKET",
   "active_trade": {
     "trade_id": "MEIRAJ_003",
     "trade_number": 3,
@@ -10,7 +10,7 @@
     "direction": "BUY",
     "setup_name": "Meiraj Autonomous 4H Major Support Long (Target 3685.11) (#3/50)",
     "entry_price": 3658.14,
-    "current_price": 3658.12,
+    "current_price": 3654.07,
     "sl_price": 3652.14,
     "original_sl": 3652.14,
     "be_trigger_price": 3661.14,
@@ -19,8 +19,8 @@
     "is_tp1_hit": false,
     "tp2_price": 3685.11,
     "lot_size": 0.01,
-    "floating_pips": -0.2,
-    "floating_pnl_usd": -0.02,
+    "floating_pips": -40.7,
+    "floating_pnl_usd": -4.07,
     "peak_pips_profit": 0.0,
     "status": "RUNNING_ACTIVE",
     "confluences": [
@@ -69,5 +69,5 @@
       "exit_time": "2026-12-01 13:26 PKT"
     }
   ],
-  "last_updated": "2026-12-01 14:34:35 PKT"
+  "last_updated": "2026-12-01 14:46:13 PKT"
 }

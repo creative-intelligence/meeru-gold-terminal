@@ -145,16 +145,16 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
         <div className="flex items-center gap-2">
           <div
             className={`p-1.5 rounded-lg font-extrabold shadow-sm shrink-0 ${
-              !isTradeReady
+              !(isTradeReady || hasActivePosition)
                 ? 'bg-amber-500 text-black'
-                : isSell
+                : (hasActivePosition ? activeTrade.direction === 'SELL' : isSell)
                 ? 'bg-rose-600 text-white'
                 : 'bg-emerald-600 text-white'
             }`}
           >
-            {!isTradeReady ? (
+            {!(isTradeReady || hasActivePosition) ? (
               <Clock className="w-4 h-4" />
-            ) : isSell ? (
+            ) : (hasActivePosition ? activeTrade.direction === 'SELL' : isSell) ? (
               <TrendingDown className="w-4 h-4" />
             ) : (
               <TrendingUp className="w-4 h-4" />
@@ -167,14 +167,18 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
               </h3>
               <span
                 className={`px-2 py-0.5 rounded text-[10.5px] font-mono font-extrabold uppercase ${
-                  isTradeReady
-                    ? isSell
+                  isTradeReady || hasActivePosition
+                    ? (hasActivePosition ? activeTrade.direction === 'SELL' : isSell)
                       ? 'bg-rose-600 text-white'
                       : 'bg-emerald-600 text-white'
                     : 'bg-amber-400 text-black'
                 }`}
               >
-                {isTradeReady ? `${setup.direction} CONFIRMED` : 'NO TRADE • WAITING'}
+                {isTradeReady
+                  ? `${setup.direction} CONFIRMED`
+                  : hasActivePosition
+                  ? `ACTIVE ${activeTrade.direction} • MANAGING`
+                  : 'NO TRADE • WAITING'}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
@@ -195,7 +199,7 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
             </button>
           )}
 
-          {isTradeReady && (
+          {(isTradeReady || hasActivePosition) && (
             <button
               onClick={copyTradeParameters}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-black text-xs font-bold transition shadow-sm"

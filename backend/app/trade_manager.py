@@ -196,9 +196,17 @@ class TradeManager:
 
     def archive_closed_trade(self, trade: ActiveTrade, outcome: str, exit_price: float):
         if trade.direction == "SELL":
-            exact_pips = round((trade.entry_price - exit_price) * 10, 1)
+            runner_pips = (trade.entry_price - exit_price) * 10
+            tp1_pips = (trade.entry_price - trade.tp1_price) * 10
         else:
-            exact_pips = round((exit_price - trade.entry_price) * 10, 1)
+            runner_pips = (exit_price - trade.entry_price) * 10
+            tp1_pips = (trade.tp1_price - trade.entry_price) * 10
+        if trade.is_tp1_hit:
+            exact_pips = round((0.5 * tp1_pips) + (0.5 * runner_pips), 1)
+            if outcome == "BREAK_EVEN" and exact_pips > 0:
+                outcome = "WIN"
+        else:
+            exact_pips = round(runner_pips, 1)
         pip_dollar_value = 0.10 * (trade.lot_size / 0.01)
         exact_pnl = round(exact_pips * pip_dollar_value, 2)
 
@@ -226,8 +234,8 @@ class TradeManager:
         self.save_journal()
 
     def open_from_strategy_eval(self, eval_result: Dict[str, Any]):
-        """Opens the next milestone trade (#1..#50) strictly when strategy_engine confirms all Meiraj rules."""
-        if self.active_trades or len(self.trade_history) >= 50:
+        """Opens the next trade continuously all day strictly when strategy_engine confirms all Meiraj rules."""
+        if self.active_trades:
             return
 
         setup = eval_result.get("setup", {})
@@ -239,8 +247,8 @@ class TradeManager:
             self.save_journal()
             return
 
-        # Anti-Overtrading Cooldown: minimum 45 mins (2700000 ms) between trade entries
-        if self.last_trade_candle_ts and (candle_ts - self.last_trade_candle_ts) < 2700000:
+        # Anti-Overtrading Cooldown: minimum 15 mins (900000 ms / 3 closed 5M bars) between new entries
+        if self.last_trade_candle_ts and (candle_ts - self.last_trade_candle_ts) < 900000:
             self.last_scan_status = "COOLDOWN_ANTI_OVERTRADING"
             self.save_journal()
             return

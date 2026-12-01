@@ -40,7 +40,7 @@ async def autonomous_trade_monitor_loop():
 
             if trade_manager.active_trades:
                 trade_manager.update_price(trade_manager.active_trades[0], live_price)
-            elif len(trade_manager.trade_history) < 50:
+            else:
                 trade_manager.open_from_strategy_eval(eval_result)
         except Exception as e:
             logger.error(f"Autonomous monitor loop error: {e}")

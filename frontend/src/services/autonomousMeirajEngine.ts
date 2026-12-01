@@ -453,11 +453,11 @@ function updateBrowserActiveTrade(livePx: number, setup: any, newsLockout = fals
     return active;
   }
 
-  // Auto-open only if scanner confirms a valid trade, no news lockout, and 45-min cooldown respected
+  // Auto-open only if scanner confirms a valid trade, no news lockout, and 15-min cooldown respected
   if (setup?.has_trade && !newsLockout) {
     const lastEntryTs = Number(localStorage.getItem(STORAGE_KEY_LAST_ENTRY_TS) || 0);
     const nowTs = Date.now();
-    if (nowTs - lastEntryTs >= 45 * 60 * 1000) {
+    if (nowTs - lastEntryTs >= 15 * 60 * 1000) {
       const newTrade = {
         trade_id: `AUTO_${nowTs}`,
         symbol: 'OANDA:XAUUSD',
