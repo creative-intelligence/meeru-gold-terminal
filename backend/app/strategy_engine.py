@@ -96,8 +96,17 @@ class MeirajStrategyEngine:
         tp2 = round(range_bottom, 2)
         mode_label = ""
 
+        nearby_sell_poi = next(
+            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_SUPPLY", "MAJOR_RESISTANCE", "SR_FLIP"] and (kp.zone_low - 1.0) <= max(live_px, recent_5m_high) <= (kp.zone_high + 1.0)),
+            None
+        )
+        nearby_buy_poi = next(
+            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_DEMAND", "MAJOR_SUPPORT", "SR_FLIP"] and (kp.zone_low - 1.0) <= min(live_px, recent_5m_low) <= (kp.zone_high + 1.0)),
+            None
+        )
+
         if direction == "SELL":
-            in_sell_edge = (live_px >= premium_zone_min) or (recent_5m_high >= eff_top - 1.0)
+            in_sell_edge = (live_px >= premium_zone_min) or (recent_5m_high >= eff_top - 1.0) or (nearby_sell_poi is not None)
             bear_5m_confirm = (c5_closed_1["close"] < c5_closed_1["open"]) and (
                 c5_closed_1["close"] <= eff_top or c_eval_1.is_valid_reversal_trigger or c_eval_1.is_valid_continuation_trigger
             )
@@ -105,7 +114,8 @@ class MeirajStrategyEngine:
             if news_ok and htf_aligned and in_sell_edge and bsl_swept and bear_5m_confirm and (entry - eff_bottom >= 4.0):
                 has_trade = True
                 trade_mode = "RANGE_TOP_SHORT"
-                setup_name = f"Meiraj MTF-Aligned Range Top Short (Target {eff_bottom:.2f})"
+                poi_tag = nearby_sell_poi.label if nearby_sell_poi else "Range Top Supply"
+                setup_name = f"Meiraj Autonomous {poi_tag} Short (Target {eff_bottom:.2f})"
                 sl = round(min(max(recent_5m_high, c5_closed_1["high"]) + 1.80, entry + 6.00), 2)
                 be_trigger = round(entry - 3.00, 2)
                 tp1 = round(min(range_eq, entry - 4.50), 2)
@@ -143,7 +153,7 @@ class MeirajStrategyEngine:
                         f"has not confirmed a bearish sweep rejection yet."
                     )
         else:
-            in_buy_edge = (live_px <= discount_zone_max) or (recent_5m_low <= eff_bottom + 1.0)
+            in_buy_edge = (live_px <= discount_zone_max) or (recent_5m_low <= eff_bottom + 1.0) or (nearby_buy_poi is not None)
             bull_5m_confirm = (c5_closed_1["close"] > c5_closed_1["open"]) and (
                 c5_closed_1["close"] >= eff_bottom or c_eval_1.is_valid_reversal_trigger or c_eval_1.is_valid_continuation_trigger
             )
@@ -151,7 +161,8 @@ class MeirajStrategyEngine:
             if news_ok and htf_aligned and in_buy_edge and ssl_swept and bull_5m_confirm and (eff_top - entry >= 4.0):
                 has_trade = True
                 trade_mode = "RANGE_BOTTOM_LONG"
-                setup_name = f"Meiraj MTF-Aligned Range Bottom Long (Target {eff_top:.2f})"
+                poi_tag = nearby_buy_poi.label if nearby_buy_poi else "Range Bottom Demand"
+                setup_name = f"Meiraj Autonomous {poi_tag} Long (Target {eff_top:.2f})"
                 sl = round(max(min(recent_5m_low, c5_closed_1["low"]) - 1.80, entry - 6.00), 2)
                 be_trigger = round(entry + 3.00, 2)
                 tp1 = round(max(range_eq, entry + 4.50), 2)
@@ -187,13 +198,14 @@ class MeirajStrategyEngine:
         tp2_pips = round(abs(entry - tp2) * 10, 1)
         rr_ratio = f"1 : {round(tp2_pips / max(risk_pips, 1), 2)}"
 
-        edge_pass = (live_px >= premium_zone_min) if direction == "SELL" else (live_px <= discount_zone_max)
+        poi_hit = nearby_sell_poi if direction == "SELL" else nearby_buy_poi
+        edge_pass = (live_px >= premium_zone_min or nearby_sell_poi is not None) if direction == "SELL" else (live_px <= discount_zone_max or nearby_buy_poi is not None)
         sweep_pass = bsl_swept if direction == "SELL" else ssl_swept
 
         rule_checks = [
             {"rule": "1. USD News Firewall (Red/Orange)", "passed": news_ok, "detail": news.folder_state},
             {"rule": f"2. MTF Bias Aligned ({direction} Only)", "passed": htf_aligned, "detail": f"4H: {h4_info['tag']} | 1H: {h1_info['tag']}"},
-            {"rule": f"3. Range Edge + Sweep [{eff_bottom:.2f}–{eff_top:.2f}]", "passed": (edge_pass and sweep_pass), "detail": f"Edge: {'YES' if edge_pass else 'MID/NO'} | Sweep: {'YES' if sweep_pass else 'NO'}"},
+            {"rule": f"3. POI / Edge + Sweep [{eff_bottom:.2f}–{eff_top:.2f}]", "passed": (edge_pass and sweep_pass), "detail": f"Edge/POI: {poi_hit.label if poi_hit else ('YES' if edge_pass else 'MID/NO')} | Sweep: {'YES' if sweep_pass else 'NO'}"},
             {"rule": "4. Closed 5M Confirmation", "passed": has_trade, "detail": f"Closed: {c5_closed_1['open']:.2f}➔{c5_closed_1['close']:.2f} | Live: {c5_forming['close']:.2f}"},
         ]
 

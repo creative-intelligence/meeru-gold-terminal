@@ -376,17 +376,17 @@ function analyzeTfbias(candles: Candle[], livePxOverride?: number): { bias: 'BUL
   const isGreen = cLast.close > cLast.open;
   const isRed = cLast.close < cLast.open;
 
-  if (isGreen && cLast.close > lastLH) {
-    return { bias: 'BULLISH', tag: 'BULLISH (MSS)', reason: `Bullish MSS close above ${lastLH.toFixed(2)}` };
-  }
-  if (isRed && cLast.close < lastHL) {
-    return { bias: 'BEARISH', tag: 'BEARISH (MSS)', reason: `Bearish MSS close below ${lastHL.toFixed(2)}` };
-  }
   if (lpx > hi) {
-    return { bias: 'BULLISH', tag: 'BULLISH (BOS)', reason: `Break of swing high ${hi.toFixed(2)}` };
+    return { bias: 'BULLISH', tag: 'BULLISH (BOS)', reason: `Live break above swing high ${hi.toFixed(2)}` };
   }
   if (lpx < lo) {
-    return { bias: 'BEARISH', tag: 'BEARISH (BOS)', reason: `Break of swing low ${lo.toFixed(2)}` };
+    return { bias: 'BEARISH', tag: 'BEARISH (BOS)', reason: `Live break below swing low ${lo.toFixed(2)}` };
+  }
+  if (isGreen && cLast.close > lastLH && lpx >= lastHL) {
+    return { bias: 'BULLISH', tag: 'BULLISH (MSS)', reason: `Bullish MSS close above ${lastLH.toFixed(2)}` };
+  }
+  if (isRed && cLast.close < lastHL && lpx <= lastLH) {
+    return { bias: 'BEARISH', tag: 'BEARISH (MSS)', reason: `Bearish MSS close below ${lastHL.toFixed(2)}` };
   }
   if (lpx >= mid && cLast.close >= mid) {
     return { bias: 'BULLISH', tag: 'BULLISH', reason: `Holding bullish structure above mid ${mid.toFixed(2)}` };
@@ -746,11 +746,18 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const premiumZoneMin = effBottom + effSpan * 0.65;
   const discountZoneMax = effBottom + effSpan * 0.35;
 
+  const nearbySellPoi = (ranges.key_points || []).find(
+    (kp: any) => ['4H_OB_SUPPLY', 'MAJOR_RESISTANCE', 'SR_FLIP'].includes(kp.kind) && Math.max(price, recentHigh) >= kp.zone_low - 1 && Math.max(price, recentHigh) <= kp.zone_high + 1
+  );
+  const nearbyBuyPoi = (ranges.key_points || []).find(
+    (kp: any) => ['4H_OB_DEMAND', 'MAJOR_SUPPORT', 'SR_FLIP'].includes(kp.kind) && Math.min(price, recentLow) >= kp.zone_low - 1 && Math.min(price, recentLow) <= kp.zone_high + 1
+  );
+
   if (direction === 'SELL') {
-    const inSellEdge = price >= premiumZoneMin || recentHigh >= effTop - 1.0;
+    const inSellEdge = price >= premiumZoneMin || recentHigh >= effTop - 1.0 || Boolean(nearbySellPoi);
     if (newsOk && htfAligned && inSellEdge && bslSwept && bear5m && price - effBottom >= 4.0) {
       hasTrade = true;
-      setupName = `Meiraj 4H-Aligned Range Top Short (Target ${effBottom.toFixed(2)})`;
+      setupName = `Meiraj Autonomous ${nearbySellPoi?.label || 'Range Top'} Short (Target ${effBottom.toFixed(2)})`;
       sl = Number(Math.min(Math.max(recentHigh, cClosed.high) + 1.8, price + 6.0).toFixed(2));
       beTrigger = Number((price - 3.0).toFixed(2));
       tp1 = Number(Math.min(ltfPts.equilibrium_50, price - 4.5).toFixed(2));
@@ -778,10 +785,10 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
         : `Price (${price.toFixed(2)}) is near upper zone — waiting for Range Top sweep + closed 5M bearish rejection.`;
     }
   } else {
-    const inBuyEdge = price <= discountZoneMax || recentLow <= effBottom + 1.0;
+    const inBuyEdge = price <= discountZoneMax || recentLow <= effBottom + 1.0 || Boolean(nearbyBuyPoi);
     if (newsOk && htfAligned && inBuyEdge && sslSwept && bull5m && effTop - price >= 4.0) {
       hasTrade = true;
-      setupName = `Meiraj 4H-Aligned Range Bottom Long (Target ${effTop.toFixed(2)})`;
+      setupName = `Meiraj Autonomous ${nearbyBuyPoi?.label || 'Range Bottom'} Long (Target ${effTop.toFixed(2)})`;
       sl = Number(Math.max(Math.min(recentLow, cClosed.low) - 1.8, price - 6.0).toFixed(2));
       beTrigger = Number((price + 3.0).toFixed(2));
       tp1 = Number(Math.max(ltfPts.equilibrium_50, price + 4.5).toFixed(2));
@@ -809,7 +816,8 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const riskPips = Number((Math.abs(entry - sl) * 10).toFixed(1));
   const tp1Pips = Number((Math.abs(entry - tp1) * 10).toFixed(1));
   const tp2Pips = Number((Math.abs(entry - tp2) * 10).toFixed(1));
-  const edgePass = direction === 'SELL' ? price >= premiumZoneMin : price <= discountZoneMax;
+  const poiHit = direction === 'SELL' ? nearbySellPoi : nearbyBuyPoi;
+  const edgePass = direction === 'SELL' ? price >= premiumZoneMin || Boolean(nearbySellPoi) : price <= discountZoneMax || Boolean(nearbyBuyPoi);
   const sweepPass = direction === 'SELL' ? bslSwept : sslSwept;
 
   const setupPayload = {
@@ -838,7 +846,7 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
     rule_checks: [
       { rule: '1. USD News Firewall (Red/Orange)', passed: newsOk, detail: browserNews.folder_state },
       { rule: `2. 4H & 1H Aligned (${direction} Only)`, passed: htfAligned, detail: `4H: ${unified4hTrend} | Daily EQ: ${dailyEq.toFixed(2)} | 1H: ${h1Bias.bias}` },
-      { rule: `3. Range Edge + Sweep [${effBottom.toFixed(2)}–${effTop.toFixed(2)}]`, passed: edgePass && sweepPass, detail: `Edge: ${edgePass ? 'YES' : 'NO'} | Sweep: ${sweepPass ? 'YES' : 'NO'}` },
+      { rule: `3. POI / Edge + Sweep [${effBottom.toFixed(2)}–${effTop.toFixed(2)}]`, passed: edgePass && sweepPass, detail: `Edge/POI: ${poiHit ? poiHit.label : edgePass ? 'YES' : 'NO'} | Sweep: ${sweepPass ? 'YES' : 'NO'}` },
       { rule: '4. Closed 5M Confirmation', passed: hasTrade, detail: `Closed: ${cClosed.open.toFixed(2)}➔${cClosed.close.toFixed(2)} | Live: ${cForming.close.toFixed(2)}` },
     ],
     mtf_bias: { h4: h4Bias, h1: h1Bias, m30: m30Bias, m15: m15Bias, m5: m5Bias },

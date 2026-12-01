@@ -69,14 +69,14 @@ class HTFEngine:
         is_red = c_last["close"] < c_last["open"]
         lpx = live_price_override if live_price_override is not None else live_c["close"]
 
-        if is_green and c_last["close"] > last_lh:
-            return {"bias": "BULLISH", "tag": "BULLISH (MSS)", "reason": f"Bullish MSS close above {last_lh:.2f}"}
-        if is_red and c_last["close"] < last_hl:
-            return {"bias": "BEARISH", "tag": "BEARISH (MSS)", "reason": f"Bearish MSS close below {last_hl:.2f}"}
         if lpx > prior_high:
-            return {"bias": "BULLISH", "tag": "BULLISH (BOS)", "reason": f"Break of swing high {prior_high:.2f}"}
+            return {"bias": "BULLISH", "tag": "BULLISH (BOS)", "reason": f"Live break above swing high {prior_high:.2f}"}
         if lpx < prior_low:
-            return {"bias": "BEARISH", "tag": "BEARISH (BOS)", "reason": f"Break of swing low {prior_low:.2f}"}
+            return {"bias": "BEARISH", "tag": "BEARISH (BOS)", "reason": f"Live break below swing low {prior_low:.2f}"}
+        if is_green and c_last["close"] > last_lh and lpx >= last_hl:
+            return {"bias": "BULLISH", "tag": "BULLISH (MSS)", "reason": f"Bullish MSS close above {last_lh:.2f}"}
+        if is_red and c_last["close"] < last_hl and lpx <= last_lh:
+            return {"bias": "BEARISH", "tag": "BEARISH (MSS)", "reason": f"Bearish MSS close below {last_hl:.2f}"}
         if lpx >= mid and c_last["close"] >= mid:
             return {"bias": "BULLISH", "tag": "BULLISH", "reason": f"Holding bullish structure above mid {mid:.2f}"}
         if lpx < mid and c_last["close"] < mid:
