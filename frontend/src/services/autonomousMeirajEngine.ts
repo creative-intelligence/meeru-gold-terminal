@@ -358,11 +358,11 @@ function buildDynamicPoints(candles: Candle[], tfLabel: string, color: string, f
   };
 }
 
-function analyzeTfbias(candles: Candle[]): { bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL'; tag: string; reason: string } {
+function analyzeTfbias(candles: Candle[], livePxOverride?: number): { bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL'; tag: string; reason: string } {
   if (!candles || candles.length < 6) return { bias: 'NEUTRAL', tag: 'NEUTRAL', reason: 'Insufficient history' };
   const closed = candles.slice(0, -1);
   const cLast = closed[closed.length - 1];
-  const cPrev = closed[closed.length - 2];
+  const lpx = livePxOverride ?? candles[candles.length - 1].close;
   const prior = closed.length >= 8 ? closed.slice(-8, -1) : closed.slice(0, -1);
   const hi = Math.max(...prior.map((c) => c.high));
   const lo = Math.min(...prior.map((c) => c.low));
@@ -377,19 +377,25 @@ function analyzeTfbias(candles: Candle[]): { bias: 'BULLISH' | 'BEARISH' | 'NEUT
   const isRed = cLast.close < cLast.open;
 
   if (isGreen && cLast.close > lastLH) {
-    return { bias: 'BULLISH', tag: 'BULLISH (MSS)', reason: `Clean bullish MSS above ${lastLH.toFixed(2)}` };
+    return { bias: 'BULLISH', tag: 'BULLISH (MSS)', reason: `Bullish MSS close above ${lastLH.toFixed(2)}` };
   }
   if (isRed && cLast.close < lastHL) {
-    return { bias: 'BEARISH', tag: 'BEARISH (MSS)', reason: `Clean bearish MSS below ${lastHL.toFixed(2)}` };
+    return { bias: 'BEARISH', tag: 'BEARISH (MSS)', reason: `Bearish MSS close below ${lastHL.toFixed(2)}` };
   }
-  if (isRed && (cLast.close < cPrev.close || cLast.close < cPrev.open)) {
-    return { bias: 'BEARISH', tag: 'BEARISH', reason: `Rejected & closed bearish (${cLast.open.toFixed(2)} ➔ ${cLast.close.toFixed(2)})` };
+  if (lpx > hi) {
+    return { bias: 'BULLISH', tag: 'BULLISH (BOS)', reason: `Break of swing high ${hi.toFixed(2)}` };
   }
-  if (isGreen && cLast.close > cPrev.close && cLast.close > mid) {
-    return { bias: 'BULLISH', tag: 'BULLISH', reason: `Bullish close above mid ${mid.toFixed(2)}` };
+  if (lpx < lo) {
+    return { bias: 'BEARISH', tag: 'BEARISH (BOS)', reason: `Break of swing low ${lo.toFixed(2)}` };
   }
-  const b = candles[candles.length - 1].close < mid ? 'BEARISH' : 'BULLISH';
-  return { bias: b, tag: b, reason: `Structure relative to mid ${mid.toFixed(2)}` };
+  if (lpx >= mid && cLast.close >= mid) {
+    return { bias: 'BULLISH', tag: 'BULLISH', reason: `Holding bullish structure above mid ${mid.toFixed(2)}` };
+  }
+  if (lpx < mid && cLast.close < mid) {
+    return { bias: 'BEARISH', tag: 'BEARISH', reason: `Holding bearish structure below mid ${mid.toFixed(2)}` };
+  }
+  const b = lpx < mid ? 'BEARISH' : 'BULLISH';
+  return { bias: b, tag: b, reason: `Price ${lpx.toFixed(2)} vs Swing Mid ${mid.toFixed(2)}` };
 }
 
 function updateBrowserActiveTrade(livePx: number, setup: any, newsLockout = false): any {
@@ -697,14 +703,19 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const pd = c1d.length >= 2 ? c1d[c1d.length - 2] : { high: price + 35, low: price - 35 };
   const dailyEq = Number(((pd.high + pd.low) / 2).toFixed(2));
   const weeklyEq = Number(((pwh + pwl) / 2).toFixed(2));
-  const last4hClosed = c4h.length >= 2 ? c4h[c4h.length - 2] : { close: price };
-  const unified4hTrend: 'BEARISH' | 'BULLISH' = price < dailyEq && last4hClosed.close < weeklyEq ? 'BEARISH' : price >= dailyEq ? 'BULLISH' : 'BEARISH';
+  const h4Raw = analyzeTfbias(c4h, price);
+  const unified4hTrend: 'BEARISH' | 'BULLISH' =
+    h4Raw.bias === 'BULLISH' || h4Raw.bias === 'BEARISH'
+      ? h4Raw.bias
+      : price < dailyEq
+      ? 'BEARISH'
+      : 'BULLISH';
 
-  const h4Bias = { bias: unified4hTrend, tag: unified4hTrend, reason: `Price ${price.toFixed(2)} vs Daily EQ ${dailyEq.toFixed(2)}` };
-  const h1Bias = analyzeTfbias(c1h);
-  const m30Bias = analyzeTfbias(c30m);
-  const m15Bias = analyzeTfbias(c15m);
-  const m5Bias = analyzeTfbias(c5m);
+  const h4Bias = h4Raw.bias === unified4hTrend ? h4Raw : { bias: unified4hTrend, tag: unified4hTrend, reason: `Price ${price.toFixed(2)} vs Daily EQ ${dailyEq.toFixed(2)}` };
+  const h1Bias = analyzeTfbias(c1h, price);
+  const m30Bias = analyzeTfbias(c30m, price);
+  const m15Bias = analyzeTfbias(c15m, price);
+  const m5Bias = analyzeTfbias(c5m, price);
   const htfAligned = unified4hTrend === h1Bias.bias;
   const effBottom = m5Internal && m5Internal.span_pips >= 50 && price >= m5Internal.range_bottom - 3 ? m5Internal.range_bottom : ltfPts.range_bottom;
   const effTop = m5Internal && m5Internal.span_pips >= 50 && price >= m5Internal.range_bottom - 3 ? m5Internal.range_top : ltfPts.range_top;
