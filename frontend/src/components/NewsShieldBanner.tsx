@@ -57,7 +57,7 @@ export const NewsShieldBanner: React.FC<NewsShieldProps> = ({
     <div className="w-full flex flex-col gap-1.5">
       {/* Main Banner Bar */}
       <div
-        className={`w-full px-3 sm:px-4 py-2 rounded-xl border flex flex-col md:flex-row items-center justify-between gap-2 transition-all shadow-md ${
+        className={`w-full px-2.5 sm:px-4 py-2 rounded-xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-2 transition-all shadow-md ${
           isLockout
             ? isOrange
               ? 'bg-amber-600 text-white border-amber-300 shadow-[0_0_20px_rgba(245,158,11,0.45)] animate-pulse'
@@ -66,19 +66,19 @@ export const NewsShieldBanner: React.FC<NewsShieldProps> = ({
         }`}
       >
         {/* Status Badge */}
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
           {isLockout ? (
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black text-white font-extrabold text-xs uppercase tracking-wider shadow shrink-0">
-              <ShieldAlert className={`w-4 h-4 ${isOrange ? 'text-amber-400' : 'text-rose-400'}`} />
+            <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg bg-black text-white font-extrabold text-[11px] sm:text-xs uppercase tracking-wider shadow shrink-0">
+              <ShieldAlert className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isOrange ? 'text-amber-400' : 'text-rose-400'}`} />
               <span>NEWS TIME • NO TRADING {isOrange ? '🟠' : '🔴'}</span>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 text-white font-extrabold text-xs uppercase tracking-wider shadow shrink-0">
-              <ShieldCheck className="w-4 h-4" />
+            <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg bg-emerald-600 text-white font-extrabold text-[11px] sm:text-xs uppercase tracking-wider shadow shrink-0">
+              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>NEWS CLEAR • OK TO TRADE 🟢</span>
             </div>
           )}
-          <span className="text-xs sm:text-sm font-bold">
+          <span className="text-[11px] sm:text-sm font-bold leading-snug">
             {isLockout
               ? lockoutReason
               : 'No Red or Orange USD news window active. Normal trading allowed.'}
@@ -86,17 +86,17 @@ export const NewsShieldBanner: React.FC<NewsShieldProps> = ({
         </div>
 
         {/* Next Red/Orange USD Event Countdown & Drawer Toggle */}
-        <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs w-full md:w-auto shrink-0">
           {nextEvent && (
             <div
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
+              className={`flex flex-wrap items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border ${
                 isLockout
                   ? 'bg-black/30 border-white/30 text-white'
                   : 'bg-slate-100 dark:bg-institutional-850 border-slate-300 dark:border-institutional-700'
               }`}
             >
               <AlertTriangle
-                className={`w-3.5 h-3.5 ${
+                className={`w-3.5 h-3.5 shrink-0 ${
                   nextEvent.impact === 'HIGH' ? 'text-rose-500' : 'text-amber-500'
                 }`}
               />
@@ -114,7 +114,7 @@ export const NewsShieldBanner: React.FC<NewsShieldProps> = ({
 
           <button
             onClick={() => setIsExpanded(!isExpanded)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-institutional-800 dark:hover:bg-institutional-750 text-slate-800 dark:text-white border border-slate-300 dark:border-institutional-650 text-xs font-bold transition shadow-sm"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-institutional-800 dark:hover:bg-institutional-750 text-slate-800 dark:text-white border border-slate-300 dark:border-institutional-650 text-[11px] sm:text-xs font-bold transition shadow-sm"
           >
             <Calendar className="w-3.5 h-3.5 text-amber-500" />
             <span>

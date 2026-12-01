@@ -27,14 +27,14 @@ interface ActiveTradeProps {
 export const ActiveTradeTracker: React.FC<ActiveTradeProps> = ({ trade }) => {
   if (!trade || trade.status === 'NO_ACTIVE_POSITION') {
     return (
-      <div className="bg-white dark:bg-institutional-900 border border-slate-300 dark:border-institutional-750 rounded-xl px-3 sm:px-4 py-2 shadow-sm flex items-center justify-between transition-colors">
-        <div className="flex items-center gap-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500 animate-pulse" />
-          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+      <div className="bg-white dark:bg-institutional-900 border border-slate-300 dark:border-institutional-750 rounded-xl px-2.5 sm:px-4 py-2 shadow-sm flex flex-wrap items-center justify-between gap-2 transition-colors">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-slate-400 dark:bg-slate-500 animate-pulse shrink-0" />
+          <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
             Active Position Manager:
           </span>
         </div>
-        <span className="text-xs font-mono font-bold bg-slate-100 dark:bg-institutional-950 text-slate-700 dark:text-slate-300 px-3 py-1 rounded-lg border border-slate-200 dark:border-institutional-750">
+        <span className="text-[10.5px] sm:text-xs font-mono font-bold bg-slate-100 dark:bg-institutional-950 text-slate-700 dark:text-slate-300 px-2 sm:px-3 py-1 rounded-lg border border-slate-200 dark:border-institutional-750">
           FLAT (0.00 Lots • Zero Capital at Risk)
         </span>
       </div>
@@ -46,7 +46,7 @@ export const ActiveTradeTracker: React.FC<ActiveTradeProps> = ({ trade }) => {
   return (
     <div className="bg-white dark:bg-institutional-900 border border-slate-300 dark:border-institutional-750 rounded-xl p-3 shadow-md flex flex-col gap-2.5 transition-colors">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 dark:border-institutional-800 pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-institutional-800 pb-2">
         <div className="flex items-center gap-2">
           {trade.direction === 'SELL' ? (
             <div className="p-1.5 rounded-lg bg-rose-600 text-white shadow-sm">

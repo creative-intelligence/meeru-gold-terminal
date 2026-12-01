@@ -6,7 +6,7 @@ import { MTFRangeCard } from './components/MTFRangeCard';
 import { ActiveTradeTracker } from './components/ActiveTradeTracker';
 import { MeirajRulebookModal } from './components/MeirajRulebookModal';
 import { TradeExecutionRoadmap } from './components/TradeExecutionRoadmap';
-import { runAutonomousCycle } from './services/autonomousMeirajEngine';
+import { runAutonomousCycle, ACCESS_KEY_STORAGE } from './services/autonomousMeirajEngine';
 import { Shield, BookOpen, Radio, Sparkles, RefreshCw, Sun, Moon, Clock, Activity, ShieldCheck } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -146,21 +146,66 @@ export const App: React.FC = () => {
     return () => clearInterval(interval);
   }, []);
 
+  // Members-only access: the server answers 401 until a valid access key is entered.
+  const [authRequired, setAuthRequired] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
+  const [keyError, setKeyError] = useState('');
+  useEffect(() => {
+    const onAuth = () => setAuthRequired(true);
+    window.addEventListener('meiraj-auth-required', onAuth);
+    return () => window.removeEventListener('meiraj-auth-required', onAuth);
+  }, []);
+  const submitKey = async () => {
+    setKeyError('');
+    try {
+      const r = await fetch('/api/auth/check', { headers: { 'X-Access-Key': keyInput.trim() } });
+      const j = await r.json();
+      if (j.valid) {
+        localStorage.setItem(ACCESS_KEY_STORAGE, keyInput.trim());
+        window.location.reload();
+      } else {
+        setKeyError('Invalid or expired access key.');
+      }
+    } catch {
+      setKeyError('Server unreachable. Try again in a moment.');
+    }
+  };
+
   return (
-    <div className="h-screen w-screen overflow-hidden bg-slate-100 dark:bg-institutional-950 flex flex-col text-slate-900 dark:text-slate-100 font-sans transition-colors duration-200">
-      {/* Top Cockpit Header (Fixed Height h-12) */}
-      <header className="h-12 shrink-0 border-b border-slate-200 dark:border-institutional-800 bg-white/95 dark:bg-institutional-900/95 backdrop-blur px-3 flex items-center justify-between z-40 transition-colors">
-        {/* Brand & Identity */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
-          <div className="p-1.5 rounded-lg bg-gradient-to-br from-gold-400 to-gold-600 text-black font-extrabold shadow-[0_0_12px_rgba(245,158,11,0.3)] shrink-0">
-            <Shield className="w-4 h-4" />
+    <div className="min-h-screen w-full overflow-x-hidden lg:h-screen lg:overflow-hidden bg-slate-100 dark:bg-institutional-950 flex flex-col text-slate-900 dark:text-slate-100 font-sans transition-colors duration-200">
+      {authRequired && (
+        <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-xl border border-amber-500/40 bg-white dark:bg-institutional-900 p-5 flex flex-col gap-3">
+            <h2 className="font-extrabold text-base text-slate-900 dark:text-white">Members access</h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300">Enter the access key you received from the community admin.</p>
+            <input
+              type="password"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') submitKey(); }}
+              placeholder="mk_..."
+              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-institutional-700 bg-transparent text-sm font-mono"
+            />
+            {keyError && <span className="text-xs text-rose-500 font-semibold">{keyError}</span>}
+            <button onClick={submitKey} className="px-3 py-2 rounded-lg bg-amber-500 text-black font-bold text-sm">Unlock</button>
+            <p className="text-[10px] text-slate-500">Educational purposes only — not financial advice.</p>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-extrabold text-sm sm:text-base tracking-wider uppercase text-slate-900 dark:text-slate-100">
+        </div>
+      )}
+
+      {/* Top Cockpit Header (Responsive Height) */}
+      <header className="min-h-12 py-1.5 sm:py-0 sm:h-12 shrink-0 border-b border-slate-200 dark:border-institutional-800 bg-white/95 dark:bg-institutional-900/95 backdrop-blur px-2.5 sm:px-3 flex items-center justify-between gap-2 z-40 transition-colors">
+        {/* Brand & Identity */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+          <div className="p-1 sm:p-1.5 rounded-lg bg-gradient-to-br from-gold-400 to-gold-600 text-black font-extrabold shadow-[0_0_12px_rgba(245,158,11,0.3)] shrink-0">
+            <Shield className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <h1 className="font-extrabold text-xs sm:text-sm md:text-base tracking-wider uppercase text-slate-900 dark:text-slate-100 truncate">
                 MEERU GOLD TERMINAL
               </h1>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-gold-500/20 text-gold-600 dark:text-gold-400 border border-gold-500/30 font-bold">
+              <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded-full bg-gold-500/20 text-gold-600 dark:text-gold-400 border border-gold-500/30 font-bold shrink-0">
                 M-IGOS v2.0
               </span>
             </div>
@@ -203,39 +248,39 @@ export const App: React.FC = () => {
         </div>
 
         {/* Action Controls & Theme Toggle */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* Light / Dark Mode Toggle Switch (Shows target mode: 'Light' in dark mode, 'Dark' in light mode) */}
           <button
             onClick={() => setTheme(prev => prev === 'dark' ? 'light' : 'dark')}
             role="switch"
             aria-checked={theme === 'dark'}
-            className={`flex items-center gap-2 px-2.5 py-1 rounded-full border text-xs font-bold transition-all shadow-sm ${
+            className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1 rounded-full border text-[11px] sm:text-xs font-bold transition-all shadow-sm ${
               theme === 'dark'
                 ? 'bg-institutional-800 border-institutional-600 text-amber-300 hover:bg-institutional-750'
                 : 'bg-slate-200 border-slate-300 text-slate-800 hover:bg-slate-300'
             }`}
             title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           >
-            <span className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+            <span className={`relative inline-flex h-3.5 w-6 sm:h-4 sm:w-7 shrink-0 items-center rounded-full transition-colors ${
               theme === 'dark' ? 'bg-amber-400' : 'bg-slate-600'
             }`}>
-              <span className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
-                theme === 'dark' ? 'translate-x-3.5' : 'translate-x-0.5'
+              <span className={`inline-block h-2.5 w-2.5 sm:h-3 sm:w-3 transform rounded-full bg-white shadow transition-transform ${
+                theme === 'dark' ? 'translate-x-3 sm:translate-x-3.5' : 'translate-x-0.5'
               }`} />
             </span>
             {theme === 'dark' ? (
-              <Sun className="w-3.5 h-3.5 text-amber-400" />
+              <Sun className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400" />
             ) : (
-              <Moon className="w-3.5 h-3.5 text-slate-700" />
+              <Moon className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-700" />
             )}
-            <span className="font-mono text-[11px] font-extrabold">
+            <span className="font-mono text-[10px] sm:text-[11px] font-extrabold">
               {theme === 'dark' ? 'Light' : 'Dark'}
             </span>
           </button>
 
           <button
             onClick={() => setIsRulebookOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-institutional-800 dark:hover:bg-institutional-750 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-300 dark:border-institutional-700 transition"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-institutional-800 dark:hover:bg-institutional-750 text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-semibold border border-slate-300 dark:border-institutional-700 transition"
           >
             <BookOpen className="w-3.5 h-3.5 text-gold-500 dark:text-gold-400" />
             <span className="hidden sm:inline text-[11px]">Rulebook</span>
@@ -257,6 +302,25 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {/* Mobile Compact Live Clock Strip */}
+      <div className="flex md:hidden items-center justify-between px-2.5 py-1 bg-white/90 dark:bg-institutional-900/90 border-b border-slate-200 dark:border-institutional-800 text-[10.5px] font-mono shrink-0">
+        <div className="flex items-center gap-1.5">
+          <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
+          <span className="font-bold text-slate-800 dark:text-slate-100">{liveClock.pktTime}</span>
+          <span className="text-[9px] font-bold px-1 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">PKT</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <Activity className="w-3 h-3 text-gold-500" />
+          <span className="text-slate-500 dark:text-slate-400">M5:</span>
+          <span className="font-bold text-gold-600 dark:text-gold-400">{liveClock.candleCountdown}</span>
+        </div>
+        <div className="flex items-center gap-1 text-slate-500 dark:text-slate-400">
+          <Clock className="w-3 h-3" />
+          <span className="text-slate-700 dark:text-slate-300 font-semibold">{liveClock.estTime}</span>
+          <span className="text-[9px]">EST</span>
+        </div>
+      </div>
+
       {/* Economic News Shield Banner (Compact shrink-0) */}
       <div className="shrink-0 px-2 pt-1.5">
         <NewsShieldBanner
@@ -270,11 +334,13 @@ export const App: React.FC = () => {
         />
       </div>
 
-      {/* Main Single-Window Cockpit Grid (Zero Window Scroll) */}
-      <main className="flex-1 min-h-0 p-2 gap-2 flex flex-col lg:flex-row overflow-hidden">
-        {/* TradingView Full Center Chart Area (Left Side) */}
-        <div className="flex-1 h-full min-w-0 flex flex-col gap-1.5 overflow-hidden">
-          <TradingViewWidget key={theme} symbol="OANDA:XAUUSD" interval="5" theme={theme} />
+      {/* Main Responsive Cockpit: Chart on top + Panels below on Mobile/Tablet; Split View on Desktop */}
+      <main className="flex-1 lg:min-h-0 p-1.5 sm:p-2 gap-2 flex flex-col lg:flex-row lg:overflow-hidden">
+        {/* TradingView Chart Area (Top on Mobile/Tablet, Left Side on Desktop) */}
+        <div className="w-full lg:flex-1 lg:h-full min-w-0 flex flex-col gap-1.5 lg:overflow-hidden">
+          <div className="w-full h-[360px] sm:h-[460px] md:h-[520px] lg:h-auto lg:flex-1 lg:min-h-0">
+            <TradingViewWidget key={theme} symbol="OANDA:XAUUSD" interval="5" theme={theme} />
+          </div>
           
           {/* Active Position Tracker (Compact Bottom Dock) */}
           <div className="shrink-0">
@@ -282,13 +348,13 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Strategy Intelligence Panels (Right Column - Tabbed with Internal Scroll Only) */}
-        <div className="w-full lg:w-[440px] xl:w-[470px] h-full flex flex-col shrink-0 overflow-hidden bg-white dark:bg-institutional-900 rounded-xl border border-slate-300 dark:border-institutional-750 shadow-lg">
+        {/* Strategy Intelligence Panels (Below Chart on Mobile/Tablet, Right Column on Desktop) */}
+        <div className="w-full lg:w-[420px] xl:w-[470px] lg:h-full flex flex-col shrink-0 lg:overflow-hidden bg-white dark:bg-institutional-900 rounded-xl border border-slate-300 dark:border-institutional-750 shadow-lg">
           {/* Tab Navigation Header (High Contrast) */}
-          <div className="shrink-0 flex items-center border-b border-slate-200 dark:border-institutional-800 bg-slate-100 dark:bg-institutional-950 p-1.5 gap-1.5">
+          <div className="shrink-0 flex items-center border-b border-slate-200 dark:border-institutional-800 bg-slate-100 dark:bg-institutional-950 p-1.5 gap-1 sm:gap-1.5">
             <button
               onClick={() => setActiveTab('roadmap')}
-              className={`flex-1 py-1.5 px-2 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'roadmap'
                   ? 'bg-amber-400 text-black shadow font-extrabold ring-1 ring-amber-500'
                   : 'text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white bg-white dark:bg-institutional-850 font-bold border border-slate-300 dark:border-institutional-750'
@@ -299,7 +365,7 @@ export const App: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('ranges')}
-              className={`flex-1 py-1.5 px-2 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'ranges'
                   ? 'bg-amber-400 text-black shadow font-extrabold ring-1 ring-amber-500'
                   : 'text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white bg-white dark:bg-institutional-850 font-bold border border-slate-300 dark:border-institutional-750'
@@ -310,7 +376,7 @@ export const App: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('matrix')}
-              className={`flex-1 py-1.5 px-2 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'matrix'
                   ? 'bg-amber-400 text-black shadow font-extrabold ring-1 ring-amber-500'
                   : 'text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white bg-white dark:bg-institutional-850 font-bold border border-slate-300 dark:border-institutional-750'
@@ -320,8 +386,8 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          {/* Active Tab Content (Internal Scrollbar only, Page NEVER scrolls) */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-2">
+          {/* Active Tab Content (Full natural flow on mobile/tablet, internal scroll on desktop) */}
+          <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto p-2 flex flex-col gap-2">
             {activeTab === 'roadmap' && (
               <TradeExecutionRoadmap
                 setup={dynamicSetup}
@@ -372,7 +438,7 @@ export const App: React.FC = () => {
       </main>
 
       {/* Disclaimer (always visible) */}
-      <footer className="shrink-0 border-t border-slate-200 dark:border-institutional-800 bg-amber-50 dark:bg-institutional-900 px-3 py-1.5 text-center text-[11px] font-medium leading-tight text-amber-800 dark:text-amber-300">
+      <footer className="shrink-0 border-t border-slate-200 dark:border-institutional-800 bg-amber-50 dark:bg-institutional-900 px-2.5 sm:px-3 py-1.5 text-center text-[10px] sm:text-[11px] font-medium leading-snug text-amber-800 dark:text-amber-300">
         ⚠️ Educational purposes only — not financial advice. Trade setups are for learning; trading gold carries high risk and you can lose money. Always manage your own risk.
       </footer>
 

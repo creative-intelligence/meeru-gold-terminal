@@ -73,13 +73,13 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   return (
     <div className="w-full h-full relative rounded-xl overflow-hidden border border-slate-300 dark:border-institutional-750 bg-white dark:bg-institutional-900 shadow-md transition-colors flex-1 min-h-0 flex flex-col">
       {/* Quick Chart Control Bar (Direct Native TradingView Advanced Chart Embed) */}
-      <div className="shrink-0 h-9 px-2.5 bg-slate-100 dark:bg-institutional-950 border-b border-slate-200 dark:border-institutional-800 flex items-center justify-between gap-2 text-xs z-10">
-        <div className="flex items-center gap-1.5">
+      <div className="shrink-0 min-h-9 py-1 px-2 sm:px-2.5 bg-slate-100 dark:bg-institutional-950 border-b border-slate-200 dark:border-institutional-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs z-10">
+        <div className="flex items-center gap-1.5 min-w-0">
           <Activity className="w-3.5 h-3.5 text-emerald-500 animate-pulse shrink-0" />
           <select
             value={activeSymbol}
             onChange={(e) => setActiveSymbol(e.target.value)}
-            className="bg-white dark:bg-institutional-850 border border-slate-300 dark:border-institutional-750 rounded px-2 py-0.5 text-[11px] font-mono font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500"
+            className="max-w-[140px] sm:max-w-none truncate bg-white dark:bg-institutional-850 border border-slate-300 dark:border-institutional-750 rounded px-1.5 sm:px-2 py-0.5 text-[10.5px] sm:text-[11px] font-mono font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500"
           >
             {symbols.map((s) => (
               <option key={s.value} value={s.value}>
@@ -102,14 +102,14 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
           </a>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <Clock className="w-3 h-3 text-slate-400 shrink-0 hidden sm:block" />
           <div className="flex items-center bg-white dark:bg-institutional-850 rounded border border-slate-200 dark:border-institutional-800 p-0.5">
             {timeframes.map((tf) => (
               <button
                 key={tf.value}
                 onClick={() => setActiveInterval(tf.value)}
-                className={`px-2 py-0.5 rounded text-[10.5px] font-mono font-bold transition-all ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[10.5px] font-mono font-bold transition-all ${
                   activeInterval === tf.value
                     ? 'bg-amber-400 text-black shadow-sm font-extrabold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-black dark:hover:text-white'
