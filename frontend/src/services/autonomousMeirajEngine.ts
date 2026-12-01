@@ -50,11 +50,13 @@ const STORAGE_KEY_ACTIVE = 'meiraj_autonomous_active_trade_v2';
 const STORAGE_KEY_HISTORY = 'meiraj_autonomous_history_v2';
 const STORAGE_KEY_LAST_ENTRY_TS = 'meiraj_autonomous_last_entry_ts_v2';
 
+const IS_LOCALHOST = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+const IS_STATIC_HOST = typeof window !== 'undefined' && window.location.hostname.endsWith('.hf.space');
+let backendUnavailable = IS_STATIC_HOST && !(import.meta as any).env?.VITE_API_URL;
+
 const API_BASE: string =
   (import.meta as any).env?.VITE_API_URL ||
-  (typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
-    ? 'http://localhost:8080'
-    : '');
+  (IS_LOCALHOST ? 'http://localhost:8080' : '');
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 1800): Promise<Response> {
   const controller = new AbortController();
@@ -104,43 +106,45 @@ async function fetchLiveMarketData(): Promise<{
   c4h: Candle[];
   c1d: Candle[];
 }> {
-  // 1. Live OANDA:XAUUSD & PAXGUSDT quote from TradingView public CORS scanner
+  // 1. Live OANDA:XAUUSD & PAXGUSDT quote on localhost (skip preflight-blocked scanner on .hf.space)
   let oandaPx = 0;
   let oandaHi = 0;
   let oandaLo = 0;
   let paxgPx = 0;
   let paxgHi = 0;
   let paxgLo = 0;
-  try {
-    const tvRes = await fetchWithTimeout(
-      'https://scanner.tradingview.com/global/scan',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          symbols: { tickers: ['OANDA:XAUUSD', 'BINANCE:PAXGUSDT'] },
-          columns: ['close', 'open', 'high', 'low'],
-        }),
-      },
-      3500
-    );
-    if (tvRes.ok) {
-      const payload = await tvRes.json();
-      for (const item of payload.data || []) {
-        if (item.s === 'OANDA:XAUUSD' && item.d?.[0]) {
-          oandaPx = Number(item.d[0]);
-          oandaHi = Number(item.d[2] || oandaPx);
-          oandaLo = Number(item.d[3] || oandaPx);
-        }
-        if (item.s === 'BINANCE:PAXGUSDT' && item.d?.[0]) {
-          paxgPx = Number(item.d[0]);
-          paxgHi = Number(item.d[2] || paxgPx);
-          paxgLo = Number(item.d[3] || paxgPx);
+  if (IS_LOCALHOST && typeof window !== 'undefined' && window.location.port === '5173') {
+    try {
+      const tvRes = await fetchWithTimeout(
+        'https://scanner.tradingview.com/global/scan',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbols: { tickers: ['OANDA:XAUUSD', 'BINANCE:PAXGUSDT'] },
+            columns: ['close', 'open', 'high', 'low'],
+          }),
+        },
+        3500
+      );
+      if (tvRes.ok) {
+        const payload = await tvRes.json();
+        for (const item of payload.data || []) {
+          if (item.s === 'OANDA:XAUUSD' && item.d?.[0]) {
+            oandaPx = Number(item.d[0]);
+            oandaHi = Number(item.d[2] || oandaPx);
+            oandaLo = Number(item.d[3] || oandaPx);
+          }
+          if (item.s === 'BINANCE:PAXGUSDT' && item.d?.[0]) {
+            paxgPx = Number(item.d[0]);
+            paxgHi = Number(item.d[2] || paxgPx);
+            paxgLo = Number(item.d[3] || paxgPx);
+          }
         }
       }
+    } catch {
+      // fallback below
     }
-  } catch {
-    // fallback below
   }
 
   // Fallback ticker if TV scanner briefly throttles
@@ -483,7 +487,10 @@ function formatPktTime(d: Date): string {
 
 async function fetchDynamicBrowserNews(clockStr: string): Promise<any> {
   let raw: any[] = [];
-  for (const url of ['/ff-calendar', '/forexfactory_cache.json']) {
+  const newsUrls = IS_LOCALHOST && typeof window !== 'undefined' && window.location.port === '5173'
+    ? ['/ff-calendar', '/forexfactory_cache.json']
+    : ['/forexfactory_cache.json'];
+  for (const url of newsUrls) {
     try {
       const r = await fetchWithTimeout(url, {}, 2500);
       if (r.ok) {
@@ -591,37 +598,43 @@ async function fetchDynamicBrowserNews(clockStr: string): Promise<any> {
 export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const { dateLabel, clockStr, todayMidnightMs } = getPktDateParts();
 
-  // Attempt Python backend (same-origin on Railway, or localhost:8080 locally)
-  try {
-    const [resScan, resRanges, resHtf, resNews, resTrade] = await Promise.all([
-      fetchWithTimeout(`${API_BASE}/api/strategy/scanner`, {}, 7000),
-      fetchWithTimeout(`${API_BASE}/api/ranges`, {}, 7000),
-      fetchWithTimeout(`${API_BASE}/api/htf`, {}, 7000),
-      fetchWithTimeout(`${API_BASE}/api/news`, {}, 7000),
-      fetchWithTimeout(`${API_BASE}/api/active-trade`, {}, 7000),
-    ]);
-
-    if (resScan.ok && resRanges.ok && resHtf.ok) {
-      const [scanner, ranges, htf, news, active_trade] = await Promise.all([
-        resScan.json(),
-        resRanges.json(),
-        resHtf.json(),
-        resNews.ok ? resNews.json() : Promise.resolve({ is_lockout_active: false, current_time_pkt: clockStr, lockout_reason: '' }),
-        resTrade.ok ? resTrade.json() : Promise.resolve({ status: 'NO_ACTIVE_POSITION' }),
+  // Attempt Python backend when available (skips cleanly on static hosts)
+  if (!backendUnavailable) {
+    try {
+      const [resScan, resRanges, resHtf, resNews, resTrade] = await Promise.all([
+        fetchWithTimeout(`${API_BASE}/api/strategy/scanner`, {}, 7000),
+        fetchWithTimeout(`${API_BASE}/api/ranges`, {}, 7000),
+        fetchWithTimeout(`${API_BASE}/api/htf`, {}, 7000),
+        fetchWithTimeout(`${API_BASE}/api/news`, {}, 7000),
+        fetchWithTimeout(`${API_BASE}/api/active-trade`, {}, 7000),
       ]);
-      return {
-        source: 'BACKEND_AND_LIVE',
-        timestamp_pkt: scanner.timestamp_pkt || clockStr,
-        live_price: scanner.setup?.current_price || ranges.current_price,
-        scanner,
-        ranges,
-        htf,
-        active_trade,
-        news,
-      };
+
+      if (resScan.status === 404) {
+        backendUnavailable = true;
+      }
+
+      if (resScan.ok && resRanges.ok && resHtf.ok) {
+        const [scanner, ranges, htf, news, active_trade] = await Promise.all([
+          resScan.json(),
+          resRanges.json(),
+          resHtf.json(),
+          resNews.ok ? resNews.json() : Promise.resolve({ is_lockout_active: false, current_time_pkt: clockStr, lockout_reason: '' }),
+          resTrade.ok ? resTrade.json() : Promise.resolve({ status: 'NO_ACTIVE_POSITION' }),
+        ]);
+        return {
+          source: 'BACKEND_AND_LIVE',
+          timestamp_pkt: scanner.timestamp_pkt || clockStr,
+          live_price: scanner.setup?.current_price || ranges.current_price,
+          scanner,
+          ranges,
+          htf,
+          active_trade,
+          news,
+        };
+      }
+    } catch {
+      // Seamlessly fall through to 100% browser-autonomous live engine!
     }
-  } catch {
-    // Seamlessly fall through to 100% browser-autonomous live engine!
   }
 
   // BROWSER-NATIVE AUTONOMOUS EXECUTION (Zero backend/Antigravity needed!)
