@@ -3,30 +3,31 @@ import { Target, TrendingDown, TrendingUp, Copy, Check, Eye, EyeOff } from 'luci
 
 interface ChartOverlayProps {
   theme?: 'dark' | 'light';
+  setup?: any;
+  ranges?: any;
 }
 
-export const TradingViewChartOverlay: React.FC<ChartOverlayProps> = ({ theme = 'dark' }) => {
-  const [direction, setDirection] = useState<'SHORT' | 'LONG'>('SHORT');
+export const TradingViewChartOverlay: React.FC<ChartOverlayProps> = ({ theme = 'dark', setup, ranges }) => {
+  const [direction, setDirection] = useState<'SHORT' | 'LONG'>(setup?.direction === 'BUY' ? 'LONG' : 'SHORT');
   const [isVisible, setIsVisible] = useState(true);
   const [isCopied, setIsCopied] = useState(false);
 
   const isShort = direction === 'SHORT';
+  const livePx = Number(setup?.current_price || ranges?.current_price || 0);
+  const ltfTop = Number(ranges?.ltf_range?.range_top || livePx);
+  const ltfBottom = Number(ranges?.ltf_range?.range_bottom || livePx);
 
-  // Meiraj Setup Levels:
-  // Short setup (Selling from 15M/1H Breaker to Friday Low SSL)
-  // Long setup (Buying from Friday Low SSL back to BSL)
-  const entryPrice = isShort ? 3640.50 : 3616.50;
-  const slPrice = isShort ? 3646.50 : 3610.50;
-  const beLockPrice = isShort ? 3637.50 : 3619.50; // +30 pips mandatory BE lock
-  const tpPrice = isShort ? 3616.15 : 3646.35;
+  const entryPrice = Number(setup?.entry || (isShort ? ltfTop : ltfBottom) || livePx);
+  const slPrice = Number(setup?.stop_loss || (isShort ? entryPrice + 6.0 : entryPrice - 6.0));
+  const beLockPrice = Number(setup?.be_trigger || (isShort ? entryPrice - 3.0 : entryPrice + 3.0));
+  const tpPrice = Number(setup?.tp2 || (isShort ? ltfBottom : ltfTop));
 
   const riskPips = Math.abs(entryPrice - slPrice) * 10;
   const rewardPips = Math.abs(entryPrice - tpPrice) * 10;
-  const rrRatio = (rewardPips / riskPips).toFixed(2);
+  const rrRatio = riskPips > 0 ? (rewardPips / riskPips).toFixed(2) : '0.00';
 
-  // Price scale normalization (3,605.00 to 3,670.00 range)
-  const maxPrice = 3665.0;
-  const minPrice = 3605.0;
+  const maxPrice = Number(ranges?.htf_range?.range_top || Math.max(slPrice, tpPrice, entryPrice) + 5);
+  const minPrice = Number(ranges?.htf_range?.range_bottom || Math.min(slPrice, tpPrice, entryPrice) - 5);
   const priceToYPercent = (price: number): number => {
     const pct = ((maxPrice - price) / (maxPrice - minPrice)) * 100;
     return Math.max(8, Math.min(92, pct));

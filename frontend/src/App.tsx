@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { TradingViewWidget } from './components/TradingViewWidget';
 import { NewsShieldBanner } from './components/NewsShieldBanner';
 import { MacroHTFMatrix } from './components/MacroHTFMatrix';
 import { MTFRangeCard } from './components/MTFRangeCard';
 import { ActiveTradeTracker } from './components/ActiveTradeTracker';
-import { SignalAlertCard } from './components/SignalAlertCard';
 import { MeirajRulebookModal } from './components/MeirajRulebookModal';
 import { TradeExecutionRoadmap } from './components/TradeExecutionRoadmap';
 import { runAutonomousCycle } from './services/autonomousMeirajEngine';
@@ -117,8 +116,12 @@ export const App: React.FC = () => {
   const [lastScanTime, setLastScanTime] = useState<string>('');
   const [engineSource, setEngineSource] = useState<string>('AUTONOMOUS');
 
-  // Fully Autonomous Live Cycle (Works with OR without backend/Antigravity!)
+  const inFlightRef = useRef(false);
+
+  // Fully Autonomous Live Cycle (1s sub-second sync matching live TradingView stream)
   const fetchData = async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       setIsLoading(true);
       const snap = await runAutonomousCycle();
@@ -132,13 +135,14 @@ export const App: React.FC = () => {
     } catch (e) {
       // retry next cycle
     } finally {
+      inFlightRef.current = false;
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 3500); // Non-stop autonomous cycle every 3.5s
+    const interval = setInterval(fetchData, 2000); // Live 2s cycle synced with TradingView ticks
     return () => clearInterval(interval);
   }, []);
 

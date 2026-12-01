@@ -2,6 +2,7 @@ import urllib.request
 import json
 import time
 import logging
+import threading
 from typing import Dict, List, Any, Tuple
 
 logger = logging.getLogger(__name__)
@@ -12,16 +13,23 @@ class LiveMarketService:
     Uses TradingView's public scanner for exact OANDA:XAUUSD spot price,
     combined with continuous klines adjusted by the live OANDA spread.
     """
-    _cache_price: float = 3635.00
+    _cache_price: float = 0.0
     _cache_ts: float = 0.0
     _cache_oanda_stats: Dict[str, float] = {}
     _klines_cache: Dict[str, Tuple[float, List[Dict[str, float]]]] = {}
+    _quote_lock = threading.Lock()
+    _klines_lock = threading.Lock()
 
     @classmethod
     def get_live_oanda_quote(cls) -> Dict[str, float]:
         now = time.time()
-        if cls._cache_oanda_stats and (now - cls._cache_ts) < 5.0:
+        if cls._cache_oanda_stats and (now - cls._cache_ts) < 0.5:
             return cls._cache_oanda_stats
+
+        with cls._quote_lock:
+            now = time.time()
+            if cls._cache_oanda_stats and (now - cls._cache_ts) < 0.5:
+                return cls._cache_oanda_stats
 
         try:
             req = urllib.request.Request(
@@ -69,7 +77,32 @@ class LiveMarketService:
         except Exception as e:
             logger.warning(f"Live OANDA quote fetch failed: {e}")
 
-        return cls._cache_oanda_stats or {
+        if cls._cache_oanda_stats:
+            return cls._cache_oanda_stats
+
+        # Dynamic live backup from Binance PAXGUSDT if TradingView briefly throttles
+        try:
+            req_bk = urllib.request.Request(
+                "https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT",
+                headers={"User-Agent": "Mozilla/5.0"}
+            )
+            with urllib.request.urlopen(req_bk, timeout=3.0) as resp_bk:
+                bk = json.loads(resp_bk.read().decode("utf-8"))
+            px = round(float(bk["lastPrice"]), 2)
+            cls._cache_price = px
+            cls._cache_oanda_stats = {
+                "price": px,
+                "open": round(float(bk.get("openPrice", px)), 2),
+                "high": round(float(bk.get("highPrice", px)), 2),
+                "low": round(float(bk.get("lowPrice", px)), 2),
+                "spread_offset": 0.0,
+            }
+            cls._cache_ts = now
+            return cls._cache_oanda_stats
+        except Exception:
+            pass
+
+        return {
             "price": cls._cache_price,
             "open": cls._cache_price,
             "high": cls._cache_price,
@@ -85,13 +118,23 @@ class LiveMarketService:
     def get_intraday_candles(cls, interval: str = "5m", limit: int = 30) -> List[Dict[str, float]]:
         now = time.time()
         cache_key = f"{interval}_{limit}"
+        cached_fallback: List[Dict[str, float]] = []
         if cache_key in cls._klines_cache:
             ts, cached = cls._klines_cache[cache_key]
-            if (now - ts) < 10.0:
+            cached_fallback = cached
+            if (now - ts) < 6.0:
                 return cached
 
-        quote = cls.get_live_oanda_quote()
-        offset = quote.get("spread_offset", 0.0)
+        with cls._klines_lock:
+            now = time.time()
+            if cache_key in cls._klines_cache:
+                ts, cached = cls._klines_cache[cache_key]
+                cached_fallback = cached
+                if (now - ts) < 6.0:
+                    return cached
+
+            quote = cls.get_live_oanda_quote()
+            offset = quote.get("spread_offset", 0.0)
 
         try:
             url = f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={interval}&limit={limit}"
@@ -113,6 +156,6 @@ class LiveMarketService:
             return candles
         except Exception as e:
             logger.warning(f"Intraday klines fetch failed: {e}")
-            return []
+            return cached_fallback
 
 live_market = LiveMarketService()

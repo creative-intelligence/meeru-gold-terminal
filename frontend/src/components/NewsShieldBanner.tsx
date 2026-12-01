@@ -66,7 +66,7 @@ export const NewsShieldBanner: React.FC<NewsShieldProps> = ({
         }`}
       >
         {/* Status Badge */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {isLockout ? (
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black text-white font-extrabold text-xs uppercase tracking-wider shadow shrink-0">
               <ShieldAlert className={`w-4 h-4 ${isOrange ? 'text-amber-400' : 'text-rose-400'}`} />
@@ -81,7 +81,7 @@ export const NewsShieldBanner: React.FC<NewsShieldProps> = ({
           <span className="text-xs sm:text-sm font-bold">
             {isLockout
               ? lockoutReason
-              : 'Abhi koi USD Red/Orange news time nahi hai. Normal trading allowed.'}
+              : 'No Red or Orange USD news window active. Normal trading allowed.'}
           </span>
         </div>
 
@@ -140,7 +140,7 @@ export const NewsShieldBanner: React.FC<NewsShieldProps> = ({
           <div className="flex flex-col gap-1.5">
             {todayEvents.length === 0 ? (
               <div className="p-3 text-center text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Aaj koi USD economic news scheduled nahi hai.
+                No USD economic news scheduled for today.
               </div>
             ) : (
               todayEvents.map((evt) => (

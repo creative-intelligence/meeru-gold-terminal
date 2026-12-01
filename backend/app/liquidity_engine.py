@@ -1,32 +1,31 @@
+from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any
 from pydantic import BaseModel
 
+from .live_market import live_market
+
+
 class LiquidityPool(BaseModel):
     id: str
-    pool_type: str # "BSL" (Buy-Side Liquidity) or "SSL" (Sell-Side Liquidity)
-    name: str # e.g. "Asian High", "London Open Floor", "Equal Highs", "PDH", "PDL"
+    pool_type: str  # "BSL" or "SSL"
+    name: str
     price_level: float
     is_swept: bool
     swept_by_price: float = 0.0
-    status: str # "ACTIVE_UNSWEPT_MAGNET", "SWEPT_REVERSAL_TRIGGERED", "DEPLETED"
+    status: str  # "ACTIVE_UNSWEPT_MAGNET", "SWEPT_REVERSAL_TRIGGERED", "DEPLETED"
+
 
 class SweepCycleProtocol(BaseModel):
-    """
-    Meiraj Stream Rule:
-    1. Primary Liquidity Sweep gives an initial 40 to 70 pip scalp reaction.
-    2. Market then pulls back to mid-range / induced internal liquidity to reload.
-    3. On secondary reload entry: Cut position size to HALF (0.005 Micro Lot / 50% Risk).
-    4. Hold runner targeting the major opposing HTF POI / macro liquidity pool.
-    """
-    current_phase: str          # "PHASE_1_PRIMARY_SWEEP", "PHASE_2_SCALP_REACTION", "PHASE_3_MIDRANGE_RELOAD", "PHASE_4_HALF_RISK_RELOAD_ENTRY", "PHASE_5_MACRO_TARGET"
+    current_phase: str
     phase_title: str
-    initial_scalp_range: str    # "40 to 70 pips"
-    initial_scalp_status: str   # "DELIVERED_61_PIPS" or "IN_PROGRESS"
-    midrange_reload_level: float# Price level where secondary reload occurs
+    initial_scalp_range: str
+    initial_scalp_status: str
+    midrange_reload_level: float
     is_half_risk_reload_active: bool
-    recommended_lot_size: float # 0.01 for initial scalp, 0.005 for secondary reload
-    macro_target_poi: str       # Major opposing POI (e.g. "Friday Low 3,616.15 & US Floor 3,608.63")
+    recommended_lot_size: float
+    macro_target_poi: str
     protocol_instructions: str
+
 
 class LiquidityStatus(BaseModel):
     active_bsl_pools: List[LiquidityPool]
@@ -37,119 +36,150 @@ class LiquidityStatus(BaseModel):
     sweep_summary: str
     sweep_cycle: SweepCycleProtocol
 
+
 class LiquidityEngine:
     """
-    Liquidity Engine for BSL and SSL.
-    Meiraj Rule: Never enter without a confirmed Liquidity Sweep!
-    Retail stops must be swept first before institutional order flow triggers reversals.
+    100% Real-Time Dynamic Liquidity Engine for BSL and SSL.
+    Computes live 4H / 1H / 15M swing pools and actual 5M sweep events from market candles.
     """
 
     @staticmethod
     def map_liquidity(current_price: float) -> LiquidityStatus:
-        bsl_pools = [
-            LiquidityPool(
-                id="bsl_1",
+        c4h = live_market.get_intraday_candles("4h", limit=12)
+        c1h = live_market.get_intraday_candles("1h", limit=24)
+        c15m = live_market.get_intraday_candles("15m", limit=32)
+        c5m = live_market.get_intraday_candles("5m", limit=24)
+
+        def _swing_high(candles: List[Dict[str, float]], default: float) -> float:
+            return round(max(c["high"] for c in candles), 2) if candles else round(default, 2)
+
+        def _swing_low(candles: List[Dict[str, float]], default: float) -> float:
+            return round(min(c["low"] for c in candles), 2) if candles else round(default, 2)
+
+        h4_hi = _swing_high(c4h[:-1] if len(c4h) > 1 else c4h, current_price + 20)
+        h4_lo = _swing_low(c4h[:-1] if len(c4h) > 1 else c4h, current_price - 20)
+        h1_hi = _swing_high(c1h[:-1] if len(c1h) > 1 else c1h, current_price + 10)
+        h1_lo = _swing_low(c1h[:-1] if len(c1h) > 1 else c1h, current_price - 10)
+        m15_hi = _swing_high(c15m[:-2] if len(c15m) > 2 else c15m, current_price + 5)
+        m15_lo = _swing_low(c15m[:-2] if len(c15m) > 2 else c15m, current_price - 5)
+
+        recent_5m = c5m[-6:-1] if len(c5m) > 6 else c5m
+        recent_5m_hi = max((c["high"] for c in recent_5m), default=current_price)
+        recent_5m_lo = min((c["low"] for c in recent_5m), default=current_price)
+        recent_5m_close = recent_5m[-1]["close"] if recent_5m else current_price
+
+        def _make_bsl(pid: str, name: str, lvl: float) -> LiquidityPool:
+            swept = recent_5m_hi >= lvl and recent_5m_close < lvl
+            return LiquidityPool(
+                id=pid,
                 pool_type="BSL",
-                name="Asian Session High",
-                price_level=3704.49,
-                is_swept=False,
-                status="ACTIVE_UNSWEPT_MAGNET"
-            ),
-            LiquidityPool(
-                id="bsl_2",
-                pool_type="BSL",
-                name="London Session High / 1H High",
-                price_level=3661.11,
-                is_swept=False,
-                status="ACTIVE_UNSWEPT_MAGNET"
-            ),
-            LiquidityPool(
-                id="bsl_3",
-                pool_type="BSL",
-                name="Recent Lower High Peak",
-                price_level=3646.35,
-                is_swept=True,
-                swept_by_price=3646.355,
-                status="SWEPT_REVERSAL_TRIGGERED"
-            ),
-            LiquidityPool(
-                id="bsl_4",
-                pool_type="BSL",
-                name="Equal Highs Ceiling",
-                price_level=3633.52,
-                is_swept=True,
-                swept_by_price=3634.53,
-                status="SWEPT_REVERSAL_TRIGGERED"
+                name=name,
+                price_level=lvl,
+                is_swept=swept,
+                swept_by_price=round(recent_5m_hi, 2) if swept else 0.0,
+                status="SWEPT_REVERSAL_TRIGGERED" if swept else "ACTIVE_UNSWEPT_MAGNET",
             )
-        ]
 
-        ssl_pools = [
-            LiquidityPool(
-                id="ssl_1",
+        def _make_ssl(pid: str, name: str, lvl: float) -> LiquidityPool:
+            swept = recent_5m_lo <= lvl and recent_5m_close > lvl
+            return LiquidityPool(
+                id=pid,
                 pool_type="SSL",
-                name="US Session Low Floor",
-                price_level=3608.63,
-                is_swept=False,
-                status="ACTIVE_UNSWEPT_MAGNET"
-            ),
-            LiquidityPool(
-                id="ssl_2",
-                pool_type="SSL",
-                name="Friday Session Low",
-                price_level=3616.15,
-                is_swept=False,
-                status="ACTIVE_UNSWEPT_MAGNET"
-            ),
-            LiquidityPool(
-                id="ssl_3",
-                pool_type="SSL",
-                name="Double Bottom Equal Lows",
-                price_level=3621.13,
-                is_swept=False,
-                status="ACTIVE_UNSWEPT_MAGNET"
-            ),
-            LiquidityPool(
-                id="ssl_4",
-                pool_type="SSL",
-                name="Local Intraday Low",
-                price_level=3625.03,
-                is_swept=False,
-                status="ACTIVE_UNSWEPT_MAGNET"
+                name=name,
+                price_level=lvl,
+                is_swept=swept,
+                swept_by_price=round(recent_5m_lo, 2) if swept else 0.0,
+                status="SWEPT_REVERSAL_TRIGGERED" if swept else "ACTIVE_UNSWEPT_MAGNET",
             )
-        ]
 
-        # Recent confirmed sweep summary
-        swept_bsl = any(p.is_swept and p.status == "SWEPT_REVERSAL_TRIGGERED" for p in bsl_pools)
-        swept_ssl = any(p.is_swept and p.status == "SWEPT_REVERSAL_TRIGGERED" for p in ssl_pools)
+        bsl_pools = sorted(
+            [
+                _make_bsl("bsl_4h", "4H Swing High Liquidity", h4_hi),
+                _make_bsl("bsl_1h", "1H Session High Liquidity", h1_hi),
+                _make_bsl("bsl_15m", "15M Intraday High Ceiling", m15_hi),
+            ],
+            key=lambda p: p.price_level,
+            reverse=True,
+        )
 
-        summary = "BSL Swept at 3,646.35 and 3,634.53. Fuel generated to target lower SSL pools at 3,625.03 and 3,616.15."
+        ssl_pools = sorted(
+            [
+                _make_ssl("ssl_15m", "15M Intraday Low Floor", m15_lo),
+                _make_ssl("ssl_1h", "1H Session Low Liquidity", h1_lo),
+                _make_ssl("ssl_4h", "4H Swing Low Liquidity", h4_lo),
+            ],
+            key=lambda p: p.price_level,
+            reverse=True,
+        )
 
-        # Evaluate Meiraj Sweep Cycle & Half-Risk Reload state
-        # In current market context: 3,646 sweep gave +61.2 pips drop to 3,631.88.
-        # Now price is pulling back towards mid-range (3,635 - 3,638) for secondary reload.
+        swept_bsl = any(p.is_swept for p in bsl_pools)
+        swept_ssl = any(p.is_swept for p in ssl_pools)
+
+        # Build live recent sweeps dynamically from actual closed 5M candles
+        recent_sweeps: List[Dict[str, Any]] = []
+        pkt_tz = timezone(timedelta(hours=5))
+        for c in reversed(recent_5m):
+            t_pkt = datetime.fromtimestamp(c["time_ms"] / 1000.0, tz=pkt_tz).strftime("%I:%M %p PKT") if c.get("time_ms") else "LIVE"
+            if c["high"] >= m15_hi and c["close"] < m15_hi:
+                recent_sweeps.append({
+                    "level": round(c["high"], 2),
+                    "type": "BSL",
+                    "time": t_pkt,
+                    "result": f"5M BSL Sweep Reject ({c['high']:.2f} ➔ {c['close']:.2f})",
+                })
+            elif c["low"] <= m15_lo and c["close"] > m15_lo:
+                recent_sweeps.append({
+                    "level": round(c["low"], 2),
+                    "type": "SSL",
+                    "time": t_pkt,
+                    "result": f"5M SSL Sweep Reclaim ({c['low']:.2f} ➔ {c['close']:.2f})",
+                })
+
+        eq_mid = round((h1_hi + h1_lo) / 2.0, 2)
+        if swept_bsl:
+            summary = f"Live BSL Swept above {m15_hi:.2f}. Targeting lower SSL pools ({m15_lo:.2f} / {h1_lo:.2f})."
+            phase = "PHASE_2_SCALP_REACTION"
+            phase_title = "BSL Swept — Bearish Scalp Active"
+            scalp_status = f"BSL wick rejection near {recent_5m_hi:.2f}"
+            is_reload = abs(current_price - eq_mid) <= 3.0
+            macro_target = f"1H SSL ({h1_lo:.2f}) & 4H Floor ({h4_lo:.2f})"
+        elif swept_ssl:
+            summary = f"Live SSL Swept below {m15_lo:.2f}. Targeting upper BSL pools ({m15_hi:.2f} / {h1_hi:.2f})."
+            phase = "PHASE_2_SCALP_REACTION"
+            phase_title = "SSL Swept — Bullish Scalp Active"
+            scalp_status = f"SSL wick reclaim near {recent_5m_lo:.2f}"
+            is_reload = abs(current_price - eq_mid) <= 3.0
+            macro_target = f"1H BSL ({h1_hi:.2f}) & 4H Ceiling ({h4_hi:.2f})"
+        else:
+            summary = f"Scanning live pools: BSL Ceiling {m15_hi:.2f}/{h1_hi:.2f} | SSL Floor {m15_lo:.2f}/{h1_lo:.2f}."
+            phase = "PHASE_1_SCANNING_POOLS"
+            phase_title = "Waiting for Clean Liquidity Sweep"
+            scalp_status = f"No confirmed sweep at {current_price:.2f}"
+            is_reload = False
+            macro_target = f"BSL {h1_hi:.2f} | SSL {h1_lo:.2f}"
+
+        lot_size = 0.005 if is_reload else 0.01
         cycle = SweepCycleProtocol(
-            current_phase="PHASE_3_MIDRANGE_RELOAD",
-            phase_title="Mid-Range Secondary Reload in Progress",
+            current_phase=phase,
+            phase_title=phase_title,
             initial_scalp_range="40 to 70 pips",
-            initial_scalp_status="Delivered +61.2 pips drop off 3,646.35 BSL sweep",
-            midrange_reload_level=3636.50,
-            is_half_risk_reload_active=True,
-            recommended_lot_size=0.005,
-            macro_target_poi="Friday Low SSL (3,616.15) & US Floor Order Block (3,608.63)",
-            protocol_instructions="Initial 40-70 pip scalp move completed. On re-test of mid-range reload zone (3,636-3,638), reduce position size to HALF (0.005 micro lot) and ride the macro move to main SSL at 3,616.15."
+            initial_scalp_status=scalp_status,
+            midrange_reload_level=eq_mid,
+            is_half_risk_reload_active=is_reload,
+            recommended_lot_size=lot_size,
+            macro_target_poi=macro_target,
+            protocol_instructions=f"Dynamic Mid-Range EQ: {eq_mid:.2f}. Wait for clean sweep at range extremes ({m15_lo:.2f}–{m15_hi:.2f}); use {lot_size} lot.",
         )
 
         return LiquidityStatus(
             active_bsl_pools=bsl_pools,
             active_ssl_pools=ssl_pools,
-            recent_sweeps=[
-                {"level": 3646.35, "type": "BSL", "time": "20:55 PKT", "result": "Inverted Hammer Reversal (+61.2 pips delivered)"},
-                {"level": 3634.53, "type": "BSL", "time": "22:06 PKT", "result": "Shooting Star Reversal (+32 pips delivered)"}
-            ],
+            recent_sweeps=recent_sweeps,
             is_bsl_swept_ready_for_sell=swept_bsl,
             is_ssl_swept_ready_for_buy=swept_ssl,
             sweep_summary=summary,
-            sweep_cycle=cycle
+            sweep_cycle=cycle,
         )
+
 
 liquidity_engine = LiquidityEngine()

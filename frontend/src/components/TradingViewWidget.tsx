@@ -112,6 +112,9 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
               </option>
             ))}
           </select>
+          <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[9.5px] font-mono font-extrabold">
+            LIVE TICK STREAM
+          </span>
         </div>
 
         {/* Timeframe Quick Switcher */}

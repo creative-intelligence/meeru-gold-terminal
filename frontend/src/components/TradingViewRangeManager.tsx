@@ -3,12 +3,25 @@ import { Target, Layers, Copy, Check, TrendingDown, TrendingUp, Sparkles, Hash, 
 
 interface RangeManagerProps {
   theme?: 'dark' | 'light';
+  ranges?: any;
+  setup?: any;
 }
 
-export const TradingViewRangeManager: React.FC<RangeManagerProps> = ({ theme = 'dark' }) => {
+export const TradingViewRangeManager: React.FC<RangeManagerProps> = ({ theme = 'dark', ranges, setup }) => {
   const isDark = theme === 'dark';
   const [activeTool, setActiveTool] = useState<'hline' | 'position' | 'fib' | 'text'>('hline');
   const [copiedText, setCopiedText] = useState<string | null>(null);
+
+  const h4Top = Number(ranges?.h4_multi?.range_top || 0).toFixed(2);
+  const h4Low = Number(ranges?.h4_multi?.range_bottom || 0).toFixed(2);
+  const h1Top = Number(ranges?.h1_multi?.range_top || 0).toFixed(2);
+  const h1Low = Number(ranges?.h1_multi?.range_bottom || 0).toFixed(2);
+  const ltfTop = Number(ranges?.ltf_range?.range_top || 0).toFixed(2);
+  const ltfLow = Number(ranges?.ltf_range?.range_bottom || 0).toFixed(2);
+  const ltfEq = Number(ranges?.ltf_range?.equilibrium_50 || 0).toFixed(2);
+  const entryPx = Number(setup?.entry || 0).toFixed(2);
+  const slPx = Number(setup?.stop_loss || 0).toFixed(2);
+  const tpPx = Number(setup?.tp2 || 0).toFixed(2);
 
   const copyValue = (val: string, label: string) => {
     navigator.clipboard.writeText(val);
@@ -98,32 +111,32 @@ export const TradingViewRangeManager: React.FC<RangeManagerProps> = ({ theme = '
                 🔴 RED HTF (4H/1H):
               </span>
               <button
-                onClick={() => copyValue('3704.50', '4H High')}
+                onClick={() => copyValue(h4Top, '4H High')}
                 className="px-2 py-0.5 rounded bg-rose-600 text-white font-mono font-bold text-[11px] hover:bg-rose-500 transition shadow-sm"
                 title="Click to copy 4H High level"
               >
-                4H High: 3,704.50
+                4H High: {h4Top}
               </button>
               <button
-                onClick={() => copyValue('3661.10', '1H High')}
+                onClick={() => copyValue(h1Top, '1H High')}
                 className="px-2 py-0.5 rounded bg-rose-600 text-white font-mono font-bold text-[11px] hover:bg-rose-500 transition shadow-sm"
                 title="Click to copy 1H High level"
               >
-                1H High: 3,661.10
+                1H High: {h1Top}
               </button>
               <button
-                onClick={() => copyValue('3616.15', '1H Low')}
+                onClick={() => copyValue(h1Low, '1H Low')}
                 className="px-2 py-0.5 rounded bg-rose-600 text-white font-mono font-bold text-[11px] hover:bg-rose-500 transition shadow-sm"
-                title="Click to copy 1H Friday Low level"
+                title="Click to copy 1H Low level"
               >
-                1H Low: 3,616.15
+                1H Low: {h1Low}
               </button>
               <button
-                onClick={() => copyValue('3608.60', '4H Low')}
+                onClick={() => copyValue(h4Low, '4H Low')}
                 className="px-2 py-0.5 rounded bg-rose-600 text-white font-mono font-bold text-[11px] hover:bg-rose-500 transition shadow-sm"
                 title="Click to copy 4H Low level"
               >
-                4H Low: 3,608.60
+                4H Low: {h4Low}
               </button>
             </div>
 
@@ -132,18 +145,18 @@ export const TradingViewRangeManager: React.FC<RangeManagerProps> = ({ theme = '
                 ⚪ WHITE LTF (30M/15M):
               </span>
               <button
-                onClick={() => copyValue('3646.35', 'LTF High')}
+                onClick={() => copyValue(ltfTop, 'LTF High')}
                 className="px-2 py-0.5 rounded bg-slate-800 dark:bg-white text-white dark:text-black font-mono font-bold text-[11px] hover:bg-slate-700 dark:hover:bg-slate-100 transition shadow-sm"
                 title="Click to copy 30M/15M High level"
               >
-                LTF High: 3,646.35
+                LTF High: {ltfTop}
               </button>
               <button
-                onClick={() => copyValue('3625.00', 'LTF Low')}
+                onClick={() => copyValue(ltfLow, 'LTF Low')}
                 className="px-2 py-0.5 rounded bg-slate-800 dark:bg-white text-white dark:text-black font-mono font-bold text-[11px] hover:bg-slate-700 dark:hover:bg-slate-100 transition shadow-sm"
                 title="Click to copy 30M/15M Low level"
               >
-                LTF Low: 3,625.00
+                LTF Low: {ltfLow}
               </button>
             </div>
           </div>
@@ -154,30 +167,30 @@ export const TradingViewRangeManager: React.FC<RangeManagerProps> = ({ theme = '
           <div className="flex flex-wrap items-center gap-3 w-full justify-between font-mono text-[11px]">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-rose-600 text-white font-extrabold">
-                SHORT POSITION
+                {setup?.direction || 'LIVE'} POSITION
               </span>
               <button
-                onClick={() => copyValue('3640.50', 'Entry')}
+                onClick={() => copyValue(entryPx, 'Entry')}
                 className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/40 font-bold hover:bg-amber-500/30"
               >
-                Entry: 3,640.50
+                Entry: {entryPx}
               </button>
               <button
-                onClick={() => copyValue('3646.50', 'Stop Loss')}
+                onClick={() => copyValue(slPx, 'Stop Loss')}
                 className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/40 font-bold hover:bg-rose-500/30"
               >
-                SL: 3,646.50 (60p)
+                SL: {slPx}
               </button>
               <button
-                onClick={() => copyValue('3616.15', 'Take Profit')}
+                onClick={() => copyValue(tpPx, 'Take Profit')}
                 className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40 font-bold hover:bg-emerald-500/30"
               >
-                TP: 3,616.15 (243.5p)
+                TP: {tpPx}
               </button>
             </div>
 
             <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300 font-sans">
-              <span><b>How to use:</b> Left Toolbar ➔ 7th Icon ➔ Short position ➔ Click on candle at 3,640.50</span>
+              <span><b>How to use:</b> Left Toolbar ➔ Short/Long position ➔ Entry {entryPx}</span>
             </div>
           </div>
         )}
@@ -190,27 +203,24 @@ export const TradingViewRangeManager: React.FC<RangeManagerProps> = ({ theme = '
                 FIB ANCHORS:
               </span>
               <button
-                onClick={() => copyValue('3646.35', 'Fib 100% High')}
+                onClick={() => copyValue(ltfTop, 'Fib 100% High')}
                 className="px-2 py-0.5 rounded bg-slate-200 dark:bg-institutional-800 text-slate-900 dark:text-white font-bold hover:bg-slate-300"
               >
-                100% (High): 3,646.35
+                100% (High): {ltfTop}
               </button>
               <button
-                onClick={() => copyValue('3616.15', 'Fib 0% Low')}
+                onClick={() => copyValue(ltfLow, 'Fib 0% Low')}
                 className="px-2 py-0.5 rounded bg-slate-200 dark:bg-institutional-800 text-slate-900 dark:text-white font-bold hover:bg-slate-300"
               >
-                0% (Low): 3,616.15
+                0% (Low): {ltfLow}
               </button>
-              <span className="text-amber-500 font-bold">
-                🎯 61.8% OTE Reversal: 3,640.50
-              </span>
               <span className="text-cyan-400 font-bold">
-                50% EQ: 3,635.65
+                50% EQ: {ltfEq}
               </span>
             </div>
 
             <div className="text-slate-600 dark:text-slate-300 font-sans">
-              <span>Drag from 3,616.15 up to 3,646.35 to verify 61.8% OTE</span>
+              <span>Drag from {ltfLow} up to {ltfTop}</span>
             </div>
           </div>
         )}

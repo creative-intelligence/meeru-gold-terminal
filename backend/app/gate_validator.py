@@ -72,15 +72,12 @@ class GateValidator:
         # Orange Folder: Trade lety hue EHTIYAAT karni hy! (50% risk sizing)
         # No USD News: Good to go!
         g1_pass = not news_status.is_lockout_active
-        if news_status.folder_state == "RED_FOLDER_STRICT_FREEZE":
-            g1_summary = "RED BRIEF: TRADE NAHI KARNI"
+        if not g1_pass:
+            g1_summary = "NEWS TIME • NO TRADING"
             g1_desc = news_status.lockout_reason
-        elif news_status.folder_state == "ORANGE_FOLDER_CAUTION":
-            g1_summary = "ORANGE BRIEF: EHTIYAAT REQUIRED"
-            g1_desc = "Orange medium-impact folder active. Trade with extreme caution: 50% lot size enforced."
         else:
             g1_summary = "GOOD TO GO"
-            g1_desc = "Meiraj Rule 1: No USD news in danger window. Safe to execute full strategy."
+            g1_desc = "Meiraj Rule 1: Abhi koi USD Red/Orange news time nahi hai. Safe to execute strategy."
 
         gates.append(GateStatus(
             gate_number=1,
@@ -110,11 +107,11 @@ class GateValidator:
         # ----------------------------------------------------
         # Must be in Premium for SELL or Discount for BUY. Middle 40% = FAIL!
         if expected_dir == "SELL":
-            g3_pass = (dealing_range.current_location == "PREMIUM" or current_price >= 3635.00)
-            g3_loc = "Premium Zone (Upper 30%)" if g3_pass else f"Mid-Range Equilibrium Chop ({dealing_range.current_location})"
+            g3_pass = dealing_range.current_location == "PREMIUM"
+            g3_loc = "Premium Zone (Upper 30%)" if g3_pass else f"Mid-Range Equilibrium / Discount ({dealing_range.current_location})"
         else:
-            g3_pass = (dealing_range.current_location == "DISCOUNT" or current_price <= 3615.00)
-            g3_loc = "Discount Zone (Lower 30%)" if g3_pass else f"Mid-Range Equilibrium Chop ({dealing_range.current_location})"
+            g3_pass = dealing_range.current_location == "DISCOUNT"
+            g3_loc = "Discount Zone (Lower 30%)" if g3_pass else f"Mid-Range Equilibrium / Premium ({dealing_range.current_location})"
 
         gates.append(GateStatus(
             gate_number=3,
@@ -130,10 +127,10 @@ class GateValidator:
         # Obvious BSL swept for Sell, or SSL swept for Buy
         if expected_dir == "SELL":
             g4_pass = liquidity.is_bsl_swept_ready_for_sell
-            g4_details = "Buy-Side Liquidity (BSL) swept at 3,646.35 and 3,634.53. Fuel generated."
+            g4_details = liquidity.sweep_summary
         else:
             g4_pass = liquidity.is_ssl_swept_ready_for_buy
-            g4_details = "Sell-Side Liquidity (SSL) swept at discount floors."
+            g4_details = liquidity.sweep_summary
 
         gates.append(GateStatus(
             gate_number=4,
@@ -177,17 +174,12 @@ class GateValidator:
         # Meiraj Stream Rule: Normal sweep scalp = 0.01 lot.
         # Secondary mid-range reload OR Orange Folder = 0.005 micro lot (50% risk). Mandatory +30 pip BE lock.
         is_reload = liquidity.sweep_cycle.is_half_risk_reload_active
-        is_orange_caution = news_status.is_caution_active
-        is_half_risk = is_reload or is_orange_caution
-        lot_size = 0.005 if is_half_risk else 0.01
+        lot_size = liquidity.sweep_cycle.recommended_lot_size
         g7_pass = True
-        
-        if is_orange_caution:
-            g7_summary = "ORANGE CAUTION RISK (0.005 LOT)"
-            g7_details = "Meiraj Rule: Orange folder active — trade lety hue ehtiyaat karni hy! Lot size strictly cut to 0.005 micro lot."
-        elif is_reload:
+
+        if is_reload:
             g7_summary = "HALF-RISK RELOAD (0.005 LOT)"
-            g7_details = "Meiraj Stream Rule: Secondary mid-range reload active: Lot size halved to 0.005 micro lot (50% risk)."
+            g7_details = liquidity.sweep_cycle.protocol_instructions
         else:
             g7_summary = "STANDARD RISK (0.01 LOT)"
             g7_details = "Good to go: Normal 0.01 Micro lot. Mandatory SL to Break-Even at +30 pips gain."

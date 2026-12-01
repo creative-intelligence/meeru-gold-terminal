@@ -1,4 +1,5 @@
 from typing import Dict, Any, List, Optional
+import asyncio
 import logging
 
 from .live_market import live_market
@@ -21,8 +22,12 @@ class MeirajStrategyEngine:
 
     @classmethod
     async def evaluate_live_setup(cls, price_override: Optional[float] = None) -> Dict[str, Any]:
-        live_px = price_override if price_override is not None else live_market.get_live_price()
         news = await news_engine.fetch_calendar()
+        return await asyncio.to_thread(cls._evaluate_sync, price_override, news)
+
+    @classmethod
+    def _evaluate_sync(cls, price_override: Optional[float], news: Any) -> Dict[str, Any]:
+        live_px = price_override if price_override is not None else live_market.get_live_price()
         ranges = range_engine.calculate_mtf_ranges(current_price=live_px)
         htf = htf_engine.calculate_htf_matrix(live_px)
 
@@ -121,21 +126,21 @@ class MeirajStrategyEngine:
                 if not news_ok:
                     waiting_reason = news.lockout_reason
                 elif not htf_aligned:
-                    waiting_reason = f"⏳ 4H ({h4_bias}) aur 1H ({h1_info['bias']}) abhi align nahi hain — jab 1H wapis BEARISH flow mein aaye tab SELL setup scan hogi."
+                    waiting_reason = f"HTF Mismatch: 4H is {h4_bias} while 1H is {h1_info['bias']}. Waiting for both to align BEARISH before selling."
                 elif not in_sell_edge:
                     waiting_reason = (
-                        f"⏳ 4H & 1H Bias BEARISH hai (BUY mana hai). Price ({live_px:.2f}) abhi lower/mid zone mein hai — "
-                        f"Range Top ({eff_top:.2f}) ya Premium Edge ({premium_zone_min:.2f}+) par pohnchne aur 5M bearish rejection ka wait karein."
+                        f"4H & 1H bias is BEARISH (Buys blocked). Price ({live_px:.2f}) is in mid/low zone — "
+                        f"wait for price to reach Range Top ({eff_top:.2f}) / Premium ({premium_zone_min:.2f}+) and reject bearish on 5M."
                     )
                 elif bsl_swept and c5_forming["close"] < c5_forming["open"]:
                     waiting_reason = (
-                        f"⚡ Range Top ({eff_top:.2f}) sweep ho chuka hai aur current 5M candle bearish ban rahi hai "
-                        f"({c5_forming['open']:.2f} ➔ {c5_forming['close']:.2f}). Close confirm hone ka wait karein!"
+                        f"Range Top ({eff_top:.2f}) swept and current 5M candle is forming bearish "
+                        f"({c5_forming['open']:.2f} ➔ {c5_forming['close']:.2f}). Waiting for 5M candle close confirmation."
                     )
                 else:
                     waiting_reason = (
-                        f"⏳ Price ({live_px:.2f}) edge par hai lekin closed 5M candle ({c5_closed_1['open']:.2f} ➔ {c5_closed_1['close']:.2f}) "
-                        f"ne abhi Bearish Sweep + Rejection close nahi diya."
+                        f"Price ({live_px:.2f}) is near upper zone, but closed 5M candle ({c5_closed_1['open']:.2f} ➔ {c5_closed_1['close']:.2f}) "
+                        f"has not confirmed a bearish sweep rejection yet."
                     )
         else:
             in_buy_edge = (live_px <= discount_zone_max) or (recent_5m_low <= eff_bottom + 1.0)
@@ -167,14 +172,14 @@ class MeirajStrategyEngine:
                 if not news_ok:
                     waiting_reason = news.lockout_reason
                 elif not htf_aligned:
-                    waiting_reason = f"⏳ 4H ({h4_bias}) aur 1H ({h1_info['bias']}) abhi align nahi hain — jab 1H wapis BULLISH confirm ho tab BUY setup scan hogi."
+                    waiting_reason = f"HTF Mismatch: 4H is {h4_bias} while 1H is {h1_info['bias']}. Waiting for both to align BULLISH before buying."
                 elif not in_buy_edge:
                     waiting_reason = (
-                        f"⏳ 4H & 1H Bias BULLISH hai (SELL mana hai). Price ({live_px:.2f}) Discount Edge ({discount_zone_max:.2f}) par aane aur 5M bullish close ka wait karein."
+                        f"4H & 1H bias is BULLISH (Sells blocked). Wait for price ({live_px:.2f}) to pull back into Discount ({discount_zone_max:.2f}) with a 5M bullish close."
                     )
                 else:
                     waiting_reason = (
-                        f"⏳ Price Discount Zone ({live_px:.2f}) par hai — SSL Sweep + Bullish 5M candle close confirm hone ka wait hai."
+                        f"Price ({live_px:.2f}) is in Discount Zone. Waiting for SSL sweep + closed 5M bullish confirmation."
                     )
 
         risk_pips = round(abs(entry - sl) * 10, 1)
@@ -198,9 +203,9 @@ class MeirajStrategyEngine:
             else f"{min(wick_low, eff_bottom):.2f} — {eff_bottom:.2f} (BUY Demand Edge • TP {eff_top:.2f})"
         )
         req_confirm = (
-            "Range Top sweep ke baad 5M candle BEARISH close de (Pinbar / Engulfing)"
+            "Wait for a sweep above Range Top followed by a closed BEARISH 5M candle"
             if direction == "SELL"
-            else "Range Bottom sweep ke baad 5M candle BULLISH close de (Hammer / Engulfing)"
+            else "Wait for a sweep below Range Bottom followed by a closed BULLISH 5M candle"
         )
 
         setup_payload = {
@@ -235,7 +240,7 @@ class MeirajStrategyEngine:
                 "m15": m15_info,
                 "m5": m5_info,
             },
-            "action_guide": waiting_reason if not has_trade else f"Enter {lot_size} lot {direction} @ {entry:.2f}. SL {sl:.2f}. +30p ({be_trigger:.2f}) par SL to BE shift karein.",
+            "action_guide": waiting_reason if not has_trade else f"Enter {lot_size} lot {direction} at {entry:.2f} | SL: {sl:.2f} | Move SL to Break-Even at +30p ({be_trigger:.2f}).",
             "news_status": news.folder_state,
             "current_price": round(live_px, 2),
         }

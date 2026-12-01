@@ -191,8 +191,102 @@ async function fetchLiveMarketData(): Promise<{
     getKlines('1d', 30),
   ]);
 
-  const livePrice = oandaPx || (c5m.length ? c5m[c5m.length - 1].close : 3635.0);
+  const livePrice = oandaPx || (c5m.length ? c5m[c5m.length - 1].close : 0);
   return { price: Number(livePrice.toFixed(2)), spreadOffset, c5m, c15m, c30m, c1h, c4h, c1d };
+}
+
+function extractPostImpulseWindow(candles: Candle[], minBars = 5, maxBars = 12, minImpulseUsd = 11): Candle[] {
+  if (!candles || candles.length <= minBars + 1) return candles;
+  const closed = candles.slice(0, -1);
+  const bodies = closed.slice(-maxBars).map((c) => Math.abs(c.close - c.open));
+  const avgBody = bodies.reduce((a, b) => a + b, 0) / Math.max(bodies.length, 1);
+  const impulseThresh = Math.max(avgBody * 1.9, minImpulseUsd);
+  const cutoff = Math.max(0, closed.length - maxBars);
+  for (let i = closed.length - 1; i >= cutoff; i--) {
+    const barsAfter = closed.length - 1 - i;
+    if (barsAfter >= minBars && Math.abs(closed[i].close - closed[i].open) >= impulseThresh) {
+      return candles.slice(i + 1);
+    }
+  }
+  return candles.slice(-maxBars - 1);
+}
+
+function extractKeyInstitutionalPoints(c4h: Candle[], c1h: Candle[], currentPrice: number) {
+  const keyPts: any[] = [];
+  const closed4h = c4h.length > 3 ? c4h.slice(0, -1) : c4h;
+  const closed1h = c1h.length > 5 ? c1h.slice(0, -1) : c1h;
+
+  let supOb = 0;
+  let demOb = 0;
+  for (let i = closed4h.length - 2; i >= 1; i--) {
+    const cur = closed4h[i];
+    const nxt = closed4h[i + 1];
+    const curBody = Math.abs(cur.close - cur.open);
+    const nxtBody = Math.abs(nxt.close - nxt.open);
+    if (cur.close > cur.open && nxt.close < nxt.open && nxtBody >= Math.max(curBody * 1.1, 8.0) && supOb < 2) {
+      const hi = Number(cur.high.toFixed(2));
+      const lo = Number(Math.min(cur.open, cur.close).toFixed(2));
+      const after = closed4h.slice(i + 2);
+      const taps = after.filter((c) => c.high >= lo && c.low <= hi).length;
+      if (!after.some((c) => c.close > hi)) {
+        supOb++;
+        const mid = Number(((hi + lo) / 2).toFixed(2));
+        keyPts.push({ label: '4H Bearish OB (Supply)', kind: '4H_OB_SUPPLY', timeframe: '4H', price: mid, zone_high: hi, zone_low: lo, touches: taps, status: taps === 0 ? 'FRESH' : 'TESTED', distance_pips: Number(((mid - currentPrice) * 10).toFixed(1)) });
+      }
+    } else if (cur.close < cur.open && nxt.close > nxt.open && nxtBody >= Math.max(curBody * 1.1, 8.0) && demOb < 2) {
+      const hi = Number(Math.max(cur.open, cur.close).toFixed(2));
+      const lo = Number(cur.low.toFixed(2));
+      const after = closed4h.slice(i + 2);
+      const taps = after.filter((c) => c.low <= hi && c.high >= lo).length;
+      if (!after.some((c) => c.close < lo)) {
+        demOb++;
+        const mid = Number(((hi + lo) / 2).toFixed(2));
+        keyPts.push({ label: '4H Bullish OB (Demand)', kind: '4H_OB_DEMAND', timeframe: '4H', price: mid, zone_high: hi, zone_low: lo, touches: taps, status: taps === 0 ? 'FRESH' : 'TESTED', distance_pips: Number(((mid - currentPrice) * 10).toFixed(1)) });
+      }
+    }
+  }
+
+  const swings: any[] = [];
+  for (const [tf, arr] of [['4H', closed4h], ['1H', closed1h]] as [string, Candle[]][]) {
+    if (arr.length < 5) continue;
+    for (let i = 2; i < arr.length - 2; i++) {
+      const win = arr.slice(i - 2, i + 3);
+      if (arr[i].high >= Math.max(...win.map((x) => x.high))) {
+        const px = Number(Math.max(arr[i].open, arr[i].close).toFixed(2));
+        const touches = arr.filter((x) => Math.abs(Math.max(x.open, x.close) - px) <= 1.8).length;
+        swings.push({ tf, price: px, touches, type: 'RES' });
+      }
+      if (arr[i].low <= Math.min(...win.map((x) => x.low))) {
+        const px = Number(Math.min(arr[i].open, arr[i].close).toFixed(2));
+        const touches = arr.filter((x) => Math.abs(Math.min(x.open, x.close) - px) <= 1.8).length;
+        swings.push({ tf, price: px, touches, type: 'SUP' });
+      }
+    }
+  }
+  const kept = keyPts.map((k) => k.price);
+  swings.sort((a, b) => b.touches - a.touches);
+  let sr = 0;
+  for (const s of swings) {
+    if (sr >= 4) break;
+    if (kept.some((p) => Math.abs(s.price - p) < 2.5)) continue;
+    kept.push(s.price);
+    const above = s.price >= currentPrice;
+    const isFlip = (s.type === 'SUP' && above) || (s.type === 'RES' && !above);
+    keyPts.push({
+      label: isFlip ? `${s.tf} S/R Flip Pivot` : `${s.tf} ${above ? 'Major Resistance' : 'Major Support'}`,
+      kind: isFlip ? 'SR_FLIP' : above ? 'MAJOR_RESISTANCE' : 'MAJOR_SUPPORT',
+      timeframe: s.tf,
+      price: s.price,
+      zone_high: Number((s.price + 0.75).toFixed(2)),
+      zone_low: Number((s.price - 0.75).toFixed(2)),
+      touches: s.touches,
+      status: s.touches >= 2 ? 'ACTIVE' : 'TESTED',
+      distance_pips: Number(((s.price - currentPrice) * 10).toFixed(1)),
+    });
+    sr++;
+  }
+  keyPts.sort((a, b) => b.price - a.price);
+  return keyPts;
 }
 
 function buildDynamicPoints(candles: Candle[], tfLabel: string, color: string, fallbackPx: number): TimeframeMultiPoints {
@@ -411,7 +505,7 @@ async function fetchDynamicBrowserNews(clockStr: string): Promise<any> {
 
   let isRedLock = false;
   let isOrangeLock = false;
-  let lockoutReason = 'Abhi koi USD Red/Orange news time nahi hai. Safe to trade.';
+  let lockoutReason = 'No Red or Orange USD news window active. Normal trading allowed.';
   let nextEvent: any = null;
   let minMins = 999999;
   const todayEvents: any[] = [];
@@ -500,11 +594,11 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   // Attempt Python backend (same-origin on Railway, or localhost:8080 locally)
   try {
     const [resScan, resRanges, resHtf, resNews, resTrade] = await Promise.all([
-      fetchWithTimeout(`${API_BASE}/api/strategy/scanner`, {}, 2200),
-      fetchWithTimeout(`${API_BASE}/api/ranges`, {}, 2200),
-      fetchWithTimeout(`${API_BASE}/api/htf`, {}, 2200),
-      fetchWithTimeout(`${API_BASE}/api/news`, {}, 2200),
-      fetchWithTimeout(`${API_BASE}/api/active-trade`, {}, 2200),
+      fetchWithTimeout(`${API_BASE}/api/strategy/scanner`, {}, 7000),
+      fetchWithTimeout(`${API_BASE}/api/ranges`, {}, 7000),
+      fetchWithTimeout(`${API_BASE}/api/htf`, {}, 7000),
+      fetchWithTimeout(`${API_BASE}/api/news`, {}, 7000),
+      fetchWithTimeout(`${API_BASE}/api/active-trade`, {}, 7000),
     ]);
 
     if (resScan.ok && resRanges.ok && resHtf.ok) {
@@ -537,19 +631,23 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   ]);
   const newsOk = !browserNews.is_lockout_active;
 
-  const c15Today = c15m.filter((c) => c.time_ms >= todayMidnightMs);
   const c1hToday = c1h.filter((c) => c.time_ms >= todayMidnightMs);
-  const c15Active = c15Today.length >= 11 ? c15Today.slice(-11) : c15Today.length >= 6 ? c15Today : c15m.slice(-11);
-  const c1hFeed = c1hToday.length >= 4 ? c1hToday : c1h.slice(-8);
+  const c1hBase = c1hToday.length >= 3 ? c1hToday : c1h.slice(-8);
+  const c4hActive = extractPostImpulseWindow(c4h, 5, 8, 28);
+  const c1hActive = extractPostImpulseWindow(c1hBase, 2, 8, 15);
+  const c30mActive = extractPostImpulseWindow(c30m, 4, 10, 14);
+  const c15mActive = extractPostImpulseWindow(c15m, 6, 14, 11);
 
-  const h4Multi = buildDynamicPoints(c4h.slice(-10), '4H HTF', 'RED', price);
-  const h1Pts = buildDynamicPoints(c1hFeed, '1H Today', 'RED', price);
-  const ltfPts = buildDynamicPoints(c15Active, '30M / 15M / 5M', 'WHITE', price);
+  const h4Multi = buildDynamicPoints(c4hActive, '4H HTF', 'RED', price);
+  const h1Pts = buildDynamicPoints(c1hActive, '1H Today', 'RED', price);
+  const ltf30m = buildDynamicPoints(c30mActive, '30M', 'WHITE', price);
+  const ltf15m = buildDynamicPoints(c15mActive, '15M', 'WHITE', price);
+  const ltfPts = Math.abs(ltf30m.range_top - ltf15m.range_top) <= 3.0 ? ltf15m : ltf30m;
 
   const shares1h =
-    Math.abs(h1Pts.range_top - ltfPts.range_top) <= 2.5 &&
-    Math.abs(h1Pts.range_bottom - ltfPts.range_bottom) <= 2.5;
-  ltfPts.timeframe = shares1h ? '1H / 30M / 15M / 5M (Shared Today)' : '30M / 15M / 5M (Active Intraday Box)';
+    Math.abs(h1Pts.range_top - ltfPts.range_top) <= 3.0 &&
+    Math.abs(h1Pts.range_bottom - ltfPts.range_bottom) <= 3.0;
+  ltfPts.timeframe = shares1h ? '1H / 30M / 15M / 5M (Shared Active Box)' : '30M / 15M / 5M (Active Intraday Box)';
 
   // Conditional 5M Internal Box
   let m5Internal: TimeframeMultiPoints | null = null;
@@ -574,6 +672,7 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
     h1_multi: shares1h ? null : h1Pts,
     ltf_shared_multi: ltfPts,
     m5_internal_multi: m5Internal,
+    key_points: extractKeyInstitutionalPoints(c4h, c1h, price),
   };
 
   // Unified HTF Levels & 4H Trend (Single Source of Truth!)
@@ -647,12 +746,12 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
       waitingReason = !newsOk
         ? browserNews.lockout_reason
         : !htfAligned
-        ? `⏳ 4H Bias (${unified4hTrend}) aur 1H (${h1Bias.bias}) abhi aligned nahi hain. Dono timeframes match hone tak wait karein.`
+        ? `HTF Mismatch: 4H is ${unified4hTrend} while 1H is ${h1Bias.bias}. Waiting for both to align BEARISH.`
         : !inSellEdge
-        ? `⏳ 4H Bias BEARISH hai (Counter-trend BUY mana hai). Price (${price.toFixed(2)}) Range Top (${effTop.toFixed(2)}) / Premium (${premiumZoneMin.toFixed(2)}+) par pohnchne ka wait karein.`
+        ? `4H & 1H bias is BEARISH (Buys blocked). Wait for price (${price.toFixed(2)}) to reach Range Top (${effTop.toFixed(2)}) / Premium (${premiumZoneMin.toFixed(2)}+) and reject bearish on 5M.`
         : bslSwept && cForming.close < cForming.open
-        ? `⚡ Range Top (${effTop.toFixed(2)}) sweep ke baad live 5M candle bearish ban rahi hai. Close confirm hone ka wait karein.`
-        : `⏳ Price (${price.toFixed(2)}) upper zone mein hai — Range Top Sweep + Closed 5M Bearish Rejection ka wait hai.`;
+        ? `Range Top (${effTop.toFixed(2)}) swept and current 5M candle is forming bearish. Waiting for candle close confirmation.`
+        : `Price (${price.toFixed(2)}) is near upper zone — waiting for Range Top sweep + closed 5M bearish rejection.`;
     }
   } else {
     const inBuyEdge = price <= discountZoneMax || recentLow <= effBottom + 1.0;
@@ -678,8 +777,8 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
       waitingReason = !newsOk
         ? browserNews.lockout_reason
         : !htfAligned
-        ? `⏳ 4H Bias (${unified4hTrend}) aur 1H (${h1Bias.bias}) abhi aligned nahi hain. Dono timeframes match hone tak wait karein.`
-        : `⏳ 4H Bias BULLISH hai (SELL mana hai). Price (${price.toFixed(2)}) Discount Edge (${effBottom.toFixed(2)}) par Bullish 5M Confirmation ka wait karein.`;
+        ? `HTF Mismatch: 4H is ${unified4hTrend} while 1H is ${h1Bias.bias}. Waiting for both to align BULLISH.`
+        : `4H & 1H bias is BULLISH (Sells blocked). Wait for price (${price.toFixed(2)}) to reach Discount Edge (${effBottom.toFixed(2)}) with a closed 5M bullish confirmation.`;
     }
   }
 

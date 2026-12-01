@@ -209,7 +209,7 @@ class NewsEngine:
         else:
             folder_state = "GOOD_TO_GO"
             folder_color = "GREEN"
-            meiraj_verdict = "GOOD TO GO: Abhi koi USD Red/Orange news time nahi hai. Safe to trade!"
+            meiraj_verdict = "CLEAR TO TRADE: No Red or Orange USD news window active right now."
             risk_mult = 1.0
             sentiment = "SAFE_MARKET_CONDITIONS"
 

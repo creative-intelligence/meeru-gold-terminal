@@ -85,7 +85,7 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
           Connecting to Live OANDA:XAUUSD Autonomous Scanner...
         </h3>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Real-time 4H, 1H, 15M aur 5M structure scan ho rahi hai.
+          Scanning live 4H, 1H, 30M, 15M & 5M market structure...
         </p>
         {onRefresh && (
           <button
@@ -263,7 +263,7 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
         <>
           <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-institutional-950 border-l-4 border-l-amber-500 border border-amber-300 dark:border-amber-500/40 flex flex-col gap-1">
             <span className="font-extrabold text-xs uppercase text-amber-800 dark:text-amber-400">
-              ⏳ Abhi Confirmed Trade Nahi Hai (Strict Strategy Guard Active)
+              ⏳ No Confirmed Setup Yet (Strict Guard Active)
             </span>
             <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed font-medium">
               {setup.waiting_reason}
@@ -409,10 +409,10 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
               <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
               <span>Clear Execution Steps:</span>
             </span>
-            <div><b>1. Entry:</b> {setup.entry.toFixed(2)} par {setup.recommended_lot} lot {setup.direction} (SL: {setup.stop_loss.toFixed(2)}).</div>
-            <div><b>2. Break Even:</b> {setup.be_trigger.toFixed(2)} (+30p) par SL foran Entry par shift karein.</div>
-            <div><b>3. TP1:</b> {setup.tp1.toFixed(2)} par 50% close kar ke profit book karein.</div>
-            <div><b>4. TP2:</b> Baqi 50% position {setup.tp2.toFixed(2)} tak trail karein.</div>
+            <div><b>1. Entry:</b> Enter {setup.recommended_lot} lot {setup.direction} at {setup.entry.toFixed(2)} (SL: {setup.stop_loss.toFixed(2)}).</div>
+            <div><b>2. Break Even:</b> Move SL to Entry once price reaches {setup.be_trigger.toFixed(2)} (+30 pips).</div>
+            <div><b>3. TP1:</b> Close 50% at {setup.tp1.toFixed(2)} to secure profit.</div>
+            <div><b>4. TP2:</b> Trail remaining 50% to final target {setup.tp2.toFixed(2)}.</div>
           </div>
         </>
       )}

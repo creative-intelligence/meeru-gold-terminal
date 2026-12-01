@@ -8,6 +8,18 @@ interface MarkedLevel {
   color: string;
 }
 
+interface KeyInstitutionalPoint {
+  label: string;
+  kind: string;
+  timeframe: string;
+  price: number;
+  zone_high: number;
+  zone_low: number;
+  touches: number;
+  status: string;
+  distance_pips: number;
+}
+
 interface TimeframeMultiPoints {
   timeframe: string;
   color: string;
@@ -29,6 +41,7 @@ interface MTFRangeCardProps {
     h1_multi?: TimeframeMultiPoints | null;
     ltf_shared_multi?: TimeframeMultiPoints;
     m5_internal_multi?: TimeframeMultiPoints | null;
+    key_points?: KeyInstitutionalPoint[];
   } | null;
   onRefresh?: () => void;
   isLoading?: boolean;
@@ -181,6 +194,68 @@ export const MTFRangeCard: React.FC<MTFRangeCardProps> = ({
       {/* 4. ⚪ Conditional 5M Internal Box (ONLY shown when actively forming) */}
       {rangeData.m5_internal_multi &&
         renderTFPointsBlock(rangeData.m5_internal_multi, false, 'Internal Forming')}
+
+      {/* 5. 🎯 Key Institutional Levels (4H Order Blocks & Major S/R Pivots) */}
+      {rangeData.key_points && rangeData.key_points.length > 0 && (
+        <div className="p-2.5 rounded-lg border border-amber-500/35 bg-amber-50/40 dark:bg-institutional-950 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between">
+            <span className="font-extrabold text-xs font-mono uppercase text-amber-700 dark:text-amber-400">
+              🎯 Key Levels (4H OBs & Major S/R)
+            </span>
+            <span className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400">
+              {rangeData.key_points.length} Zones
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-1">
+            {rangeData.key_points.map((kp, idx) => {
+              const key = `kp_${idx}`;
+              const isSupply = kp.kind === '4H_OB_SUPPLY' || kp.kind === 'MAJOR_RESISTANCE';
+              const isDemand = kp.kind === '4H_OB_DEMAND' || kp.kind === 'MAJOR_SUPPORT';
+              const isOB = kp.kind.includes('OB');
+              const distText = `${kp.distance_pips >= 0 ? '+' : ''}${kp.distance_pips.toFixed(0)}p`;
+
+              return (
+                <button
+                  key={idx}
+                  onClick={() => copyPrice(kp.price, key)}
+                  className="px-2 py-1 rounded bg-white dark:bg-institutional-900 border border-slate-200 dark:border-institutional-800 hover:border-amber-500 flex items-center justify-between text-[11px] transition text-left"
+                  title="Click to copy key level"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className={`px-1 py-0.2 rounded text-[9px] font-mono font-extrabold shrink-0 ${
+                      isSupply
+                        ? 'bg-rose-600/15 text-rose-600 dark:text-rose-400'
+                        : isDemand
+                        ? 'bg-emerald-600/15 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-cyan-600/15 text-cyan-600 dark:text-cyan-400'
+                    }`}>
+                      {kp.timeframe}
+                    </span>
+                    <span className="font-bold truncate text-slate-800 dark:text-slate-200">
+                      {kp.label}
+                    </span>
+                    <span className="text-[9.5px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                      ({kp.status}{!isOB && kp.touches > 1 ? ` ${kp.touches}x` : ''})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 ml-2 font-mono">
+                    <span className="text-[9.5px] text-slate-500 dark:text-slate-400">{distText}</span>
+                    <span className="font-extrabold text-slate-900 dark:text-white">
+                      {isOB ? `${kp.zone_low.toFixed(2)}–${kp.zone_high.toFixed(2)}` : kp.price.toFixed(2)}
+                    </span>
+                    {copiedKey === key ? (
+                      <Check className="w-3 h-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="w-3 h-3 text-slate-400" />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

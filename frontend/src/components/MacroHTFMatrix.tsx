@@ -43,7 +43,9 @@ export const MacroHTFMatrix: React.FC<MacroHTFProps> = ({ data }) => {
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-extrabold bg-rose-600 text-white shadow-sm">
+        <div className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-extrabold text-white shadow-sm ${
+          data.h4_trend === 'BULLISH' ? 'bg-emerald-600' : 'bg-rose-600'
+        }`}>
           <Compass className="w-3.5 h-3.5" />
           <span>4H: {data.h4_trend}</span>
         </div>
@@ -55,7 +57,9 @@ export const MacroHTFMatrix: React.FC<MacroHTFProps> = ({ data }) => {
         <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-institutional-950 border border-slate-200 dark:border-institutional-800 flex flex-col gap-1 shadow-sm">
           <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200 uppercase">
             <span>Monthly (1M)</span>
-            <span className="text-rose-600 dark:text-rose-400 font-mono font-extrabold text-[10px]">
+            <span className={`font-mono font-extrabold text-[10px] ${
+              data.monthly_bias?.includes('BULLISH') ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+            }`}>
               {data.monthly_bias}
             </span>
           </div>
@@ -77,7 +81,9 @@ export const MacroHTFMatrix: React.FC<MacroHTFProps> = ({ data }) => {
         <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-institutional-950 border border-slate-200 dark:border-institutional-800 flex flex-col gap-1 shadow-sm">
           <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200 uppercase">
             <span>Weekly (1W)</span>
-            <span className="text-rose-600 dark:text-rose-400 font-mono font-extrabold text-[10px]">
+            <span className={`font-mono font-extrabold text-[10px] ${
+              data.weekly_bias === 'BULLISH' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+            }`}>
               {data.weekly_bias}
             </span>
           </div>
@@ -99,7 +105,9 @@ export const MacroHTFMatrix: React.FC<MacroHTFProps> = ({ data }) => {
         <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-institutional-950 border border-slate-200 dark:border-institutional-800 flex flex-col gap-1 shadow-sm">
           <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200 uppercase">
             <span>Daily (1D)</span>
-            <span className="text-rose-600 dark:text-rose-400 font-mono font-extrabold text-[10px]">
+            <span className={`font-mono font-extrabold text-[10px] ${
+              data.daily_bias === 'BULLISH' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+            }`}>
               {data.daily_bias}
             </span>
           </div>

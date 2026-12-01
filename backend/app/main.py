@@ -203,7 +203,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 "massive_move_forecast": htf.massive_move_forecast
             }
             await websocket.send_text(json.dumps(data))
-            await asyncio.sleep(3.0)
+            await asyncio.sleep(1.0)
     except WebSocketDisconnect:
         pass
 
