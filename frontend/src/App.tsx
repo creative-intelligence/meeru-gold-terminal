@@ -371,6 +371,11 @@ export const App: React.FC = () => {
         </div>
       </main>
 
+      {/* Disclaimer (always visible) */}
+      <footer className="shrink-0 border-t border-slate-200 dark:border-institutional-800 bg-amber-50 dark:bg-institutional-900 px-3 py-1.5 text-center text-[11px] font-medium leading-tight text-amber-800 dark:text-amber-300">
+        ⚠️ Educational purposes only — not financial advice. Trade setups are for learning; trading gold carries high risk and you can lose money. Always manage your own risk.
+      </footer>
+
       {/* Interactive Rulebook Modal */}
       <MeirajRulebookModal
         isOpen={isRulebookOpen}
