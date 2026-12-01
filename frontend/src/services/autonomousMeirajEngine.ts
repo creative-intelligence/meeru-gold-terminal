@@ -745,10 +745,10 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const discountZoneMax = effBottom + effSpan * 0.35;
 
   const nearbySellPoi = (ranges.key_points || []).find(
-    (kp: any) => ['4H_OB_SUPPLY', 'MAJOR_RESISTANCE', 'SR_FLIP'].includes(kp.kind) && recentHigh >= kp.zone_low - 1.5 && recentHigh <= kp.zone_high + 1.5 && price >= kp.zone_low - 3.0
+    (kp: any) => ['4H_OB_SUPPLY', 'MAJOR_RESISTANCE', 'SR_FLIP'].includes(kp.kind) && recentHigh >= kp.zone_low - 1.5 && recentHigh <= kp.zone_high + 3.5 && price >= kp.zone_low - 3.5
   );
   const nearbyBuyPoi = (ranges.key_points || []).find(
-    (kp: any) => ['4H_OB_DEMAND', 'MAJOR_SUPPORT', 'SR_FLIP'].includes(kp.kind) && recentLow >= kp.zone_low - 1.5 && recentLow <= kp.zone_high + 1.5 && price <= kp.zone_high + 3.0
+    (kp: any) => ['4H_OB_DEMAND', 'MAJOR_SUPPORT', 'SR_FLIP'].includes(kp.kind) && recentLow >= kp.zone_low - 3.5 && recentLow <= kp.zone_high + 1.5 && price <= kp.zone_high + 3.5
   );
 
   const poiSslSwept = Boolean(nearbyBuyPoi) && (recentLow <= nearbyBuyPoi.zone_high + 0.5 || recentLow <= priorLow + 0.5);

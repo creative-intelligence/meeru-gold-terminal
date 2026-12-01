@@ -1,9 +1,36 @@
 {
   "total_target": 50,
   "completed_count": 2,
-  "last_trade_candle_ts": 1796112600000,
-  "last_scan_status": "NO_TRADE_WAITING",
-  "active_trade": null,
+  "last_trade_candle_ts": 1796117100000,
+  "last_scan_status": "TRADE_#3_ACTIVE",
+  "active_trade": {
+    "trade_id": "MEIRAJ_003",
+    "trade_number": 3,
+    "symbol": "OANDA:XAUUSD",
+    "direction": "BUY",
+    "setup_name": "Meiraj Autonomous 4H Major Support Long (Target 3685.11) (#3/50)",
+    "entry_price": 3658.14,
+    "current_price": 3658.12,
+    "sl_price": 3652.14,
+    "original_sl": 3652.14,
+    "be_trigger_price": 3661.14,
+    "is_be_locked": false,
+    "tp1_price": 3670.28,
+    "is_tp1_hit": false,
+    "tp2_price": 3685.11,
+    "lot_size": 0.01,
+    "floating_pips": -0.2,
+    "floating_pnl_usd": -0.02,
+    "peak_pips_profit": 0.0,
+    "status": "RUNNING_ACTIVE",
+    "confluences": [
+      "MTF Structure Aligned: 4H (BULLISH (MSS)) + 1H (BULLISH (BOS))",
+      "SSL Swept at 3652.07 near 4H Major Support",
+      "Closed 5M Bullish Confirmation (3652.07 \u2794 3655.75)",
+      "USD News Clear (No Red/Orange Lockout)"
+    ],
+    "entry_time": "2026-12-01 14:34 PKT"
+  },
   "completed_trades": [
     {
       "trade_number": 1,
@@ -42,5 +69,5 @@
       "exit_time": "2026-12-01 13:26 PKT"
     }
   ],
-  "last_updated": "2026-12-01 14:32:22 PKT"
+  "last_updated": "2026-12-01 14:34:35 PKT"
 }

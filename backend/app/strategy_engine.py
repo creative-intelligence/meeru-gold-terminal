@@ -97,11 +97,11 @@ class MeirajStrategyEngine:
         mode_label = ""
 
         nearby_sell_poi = next(
-            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_SUPPLY", "MAJOR_RESISTANCE", "SR_FLIP"] and (kp.zone_low - 1.5) <= recent_5m_high <= (kp.zone_high + 1.5) and live_px >= kp.zone_low - 3.0),
+            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_SUPPLY", "MAJOR_RESISTANCE", "SR_FLIP"] and (kp.zone_low - 1.5) <= recent_5m_high <= (kp.zone_high + 3.5) and live_px >= kp.zone_low - 3.5),
             None
         )
         nearby_buy_poi = next(
-            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_DEMAND", "MAJOR_SUPPORT", "SR_FLIP"] and (kp.zone_low - 1.5) <= recent_5m_low <= (kp.zone_high + 1.5) and live_px <= kp.zone_high + 3.0),
+            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_DEMAND", "MAJOR_SUPPORT", "SR_FLIP"] and (kp.zone_low - 3.5) <= recent_5m_low <= (kp.zone_high + 1.5) and live_px <= kp.zone_high + 3.5),
             None
         )
 
