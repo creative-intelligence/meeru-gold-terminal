@@ -1,14 +1,32 @@
 from typing import Dict, Any, List, Optional
 import asyncio
 import logging
+from datetime import datetime, timezone, timedelta
 
 from .live_market import live_market
 from .news_engine import news_engine
 from .htf_engine import htf_engine
 from .range_engine import range_engine
 from .confirmation_engine import confirmation_engine, CandleData
+from .trade_manager import trade_manager
 
 logger = logging.getLogger(__name__)
+
+_PKT = timezone(timedelta(hours=5))
+RELOAD_WINDOW_MIN = 90
+
+
+def _is_reload(direction: str) -> bool:
+    """Meraj re-entry rule: after a winning scalp (TP1 hit) the same-direction re-entry is allowed
+    for ~90 min, but only at HALF lot and still after a fresh liquidity sweep + confirmation."""
+    try:
+        last = trade_manager.trade_history[-1] if trade_manager.trade_history else None
+        if not last or last.get("direction") != direction or last.get("outcome") != "WIN":
+            return False
+        exit_dt = datetime.strptime(str(last["exit_time"]).replace(" PKT", ""), "%Y-%m-%d %H:%M").replace(tzinfo=_PKT)
+        return (datetime.now(_PKT) - exit_dt) <= timedelta(minutes=RELOAD_WINDOW_MIN)
+    except Exception:
+        return False
 
 
 class MeirajStrategyEngine:
@@ -78,7 +96,8 @@ class MeirajStrategyEngine:
         direction = "SELL" if h4_bias == "BEARISH" else "BUY"
         htf_aligned = (h4_bias == h1_info["bias"])
         news_ok = not news.is_lockout_active
-        lot_size = 0.01
+        is_reload = _is_reload(direction)
+        lot_size = 0.005 if is_reload else 0.01
 
         premium_zone_min = round(eff_bottom + (eff_span * 0.65), 2)
         discount_zone_max = round(eff_bottom + (eff_span * 0.35), 2)
@@ -96,14 +115,24 @@ class MeirajStrategyEngine:
         tp2 = round(range_bottom, 2)
         mode_label = ""
 
-        nearby_sell_poi = next(
-            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_SUPPLY", "MAJOR_RESISTANCE", "SR_FLIP"] and (kp.zone_low - 1.5) <= recent_5m_high <= (kp.zone_high + 3.5) and live_px >= kp.zone_low - 3.5),
-            None
-        )
-        nearby_buy_poi = next(
-            (kp for kp in ranges.key_points if kp.kind in ["4H_OB_DEMAND", "MAJOR_SUPPORT", "SR_FLIP"] and (kp.zone_low - 3.5) <= recent_5m_low <= (kp.zone_high + 1.5) and live_px <= kp.zone_high + 3.5),
-            None
-        )
+        sell_poi_cands = [
+            kp for kp in ranges.key_points
+            if kp.kind in ["OB_SUPPLY", "FVG_SUPPLY", "4H_OB_SUPPLY", "MAJOR_RESISTANCE", "SR_FLIP"]
+            and (kp.zone_low - 1.5) <= recent_5m_high <= (kp.zone_high + 3.5)
+            and live_px >= kp.zone_low - 3.5
+        ]
+        # Larger Timeframe Priority: 4H > 1H > 30M > 15M (rank 4 -> 1)
+        sell_poi_cands.sort(key=lambda x: (getattr(x, "priority_rank", 1), 1 if x.status == "FRESH" else 0), reverse=True)
+        nearby_sell_poi = sell_poi_cands[0] if sell_poi_cands else None
+
+        buy_poi_cands = [
+            kp for kp in ranges.key_points
+            if kp.kind in ["OB_DEMAND", "FVG_DEMAND", "4H_OB_DEMAND", "MAJOR_SUPPORT", "SR_FLIP"]
+            and (kp.zone_low - 3.5) <= recent_5m_low <= (kp.zone_high + 1.5)
+            and live_px <= kp.zone_high + 3.5
+        ]
+        buy_poi_cands.sort(key=lambda x: (getattr(x, "priority_rank", 1), 1 if x.status == "FRESH" else 0), reverse=True)
+        nearby_buy_poi = buy_poi_cands[0] if buy_poi_cands else None
 
         poi_ssl_swept = (nearby_buy_poi is not None) and (recent_5m_low <= nearby_buy_poi.zone_high + 0.50 or recent_5m_low <= prior_5m_low + 0.50)
         poi_bsl_swept = (nearby_sell_poi is not None) and (recent_5m_high >= nearby_sell_poi.zone_low - 0.50 or recent_5m_high >= prior_5m_high - 0.50)
@@ -119,9 +148,9 @@ class MeirajStrategyEngine:
 
         if direction == "SELL":
             in_sell_edge = (live_px >= premium_zone_min) or (recent_5m_high >= eff_top - 1.0) or (nearby_sell_poi is not None)
-            bear_5m_confirm = (c5_closed_1["close"] < c5_closed_1["open"]) and (
-                c5_closed_1["close"] <= eff_top or (nearby_sell_poi is not None) or c_eval_1.is_valid_reversal_trigger or c_eval_1.is_valid_continuation_trigger
-            )
+            sell_ref = nearby_sell_poi.zone_low if nearby_sell_poi else eff_top
+            # Meraj: after the sweep, a 5M candle must CLOSE back below the swept zone (bearish body)
+            bear_5m_confirm = (c5_closed_1["close"] < c5_closed_1["open"]) and (c5_closed_1["close"] <= sell_ref)
 
             if news_ok and htf_aligned and in_sell_edge and bsl_swept and bear_5m_confirm and (entry - valid_sell_tp2 >= 4.0):
                 has_trade = True
@@ -131,7 +160,7 @@ class MeirajStrategyEngine:
                 sl = round(min(max(recent_5m_high, c5_closed_1["high"]) + 1.80, entry + 6.00), 2)
                 be_trigger = round(entry - 3.00, 2)
                 tp2 = round(valid_sell_tp2, 2)
-                tp1 = round(entry - max((entry - tp2) * 0.45, 4.50), 2)
+                tp1 = round(entry - min(max((entry - tp2) * 0.45, 5.0), 10.0, entry - tp2), 2)
                 mode_label = f"4H+1H Bearish Aligned • Short {poi_tag} ➔ TP1 ({tp1:.2f}) ➔ TP2 ({tp2:.2f})"
                 confluences = [
                     f"MTF Structure Aligned: 4H ({h4_info['tag']}) + 1H ({h1_info['tag']})",
@@ -143,7 +172,7 @@ class MeirajStrategyEngine:
                 sl = round(min(max(wick_high, eff_top) + 2.00, eff_top + 6.00), 2)
                 be_trigger = round(entry - 3.00, 2)
                 tp2 = round(valid_sell_tp2, 2)
-                tp1 = round(entry - max((entry - tp2) * 0.45, 4.50), 2)
+                tp1 = round(entry - min(max((entry - tp2) * 0.45, 5.0), 10.0, entry - tp2), 2)
                 mode_label = "NEWS TIME • NO TRADING" if not news_ok else f"Wait for SELL Edge / POI • Counter-Trend BUY Blocked"
                 if not news_ok:
                     waiting_reason = news.lockout_reason
@@ -165,9 +194,9 @@ class MeirajStrategyEngine:
                     )
         else:
             in_buy_edge = (live_px <= discount_zone_max) or (recent_5m_low <= eff_bottom + 1.0) or (nearby_buy_poi is not None)
-            bull_5m_confirm = (c5_closed_1["close"] > c5_closed_1["open"]) and (
-                c5_closed_1["close"] >= eff_bottom or (nearby_buy_poi is not None) or c_eval_1.is_valid_reversal_trigger or c_eval_1.is_valid_continuation_trigger
-            )
+            buy_ref = nearby_buy_poi.zone_high if nearby_buy_poi else eff_bottom
+            # Meraj: after the sweep, a 5M candle must CLOSE back above the swept zone (bullish body)
+            bull_5m_confirm = (c5_closed_1["close"] > c5_closed_1["open"]) and (c5_closed_1["close"] >= buy_ref)
 
             if news_ok and htf_aligned and in_buy_edge and ssl_swept and bull_5m_confirm and (valid_buy_tp2 - entry >= 4.0):
                 has_trade = True
@@ -177,7 +206,7 @@ class MeirajStrategyEngine:
                 sl = round(max(min(recent_5m_low, c5_closed_1["low"]) - 1.80, entry - 6.00), 2)
                 be_trigger = round(entry + 3.00, 2)
                 tp2 = round(valid_buy_tp2, 2)
-                tp1 = round(entry + max((tp2 - entry) * 0.45, 4.50), 2)
+                tp1 = round(entry + min(max((tp2 - entry) * 0.45, 5.0), 10.0, tp2 - entry), 2)
                 mode_label = f"4H+1H Bullish Aligned • Long {poi_tag} ➔ TP1 ({tp1:.2f}) ➔ TP2 ({tp2:.2f})"
                 confluences = [
                     f"MTF Structure Aligned: 4H ({h4_info['tag']}) + 1H ({h1_info['tag']})",
@@ -189,7 +218,7 @@ class MeirajStrategyEngine:
                 sl = round(max(min(wick_low, eff_bottom) - 2.00, eff_bottom - 6.00), 2)
                 be_trigger = round(entry + 3.00, 2)
                 tp2 = round(valid_buy_tp2, 2)
-                tp1 = round(entry + max((tp2 - entry) * 0.45, 4.50), 2)
+                tp1 = round(entry + min(max((tp2 - entry) * 0.45, 5.0), 10.0, tp2 - entry), 2)
                 mode_label = "NEWS TIME • NO TRADING" if not news_ok else "Wait for BUY POI / Pullback • Counter-Trend SELL Blocked"
                 nearest_sup = next((kp for kp in sorted(ranges.key_points, key=lambda x: x.price, reverse=True) if kp.price <= live_px), None)
                 pullback_target = f"{nearest_sup.label} ({nearest_sup.zone_low:.2f}–{nearest_sup.zone_high:.2f})" if nearest_sup else f"Discount ({discount_zone_max:.2f})"
@@ -224,7 +253,7 @@ class MeirajStrategyEngine:
         rule_checks = [
             {"rule": "1. USD News Firewall (Red/Orange)", "passed": news_ok, "detail": news.folder_state},
             {"rule": f"2. MTF Bias Aligned ({direction} Only)", "passed": htf_aligned, "detail": f"4H: {h4_info['tag']} | 1H: {h1_info['tag']}"},
-            {"rule": f"3. POI / Edge + Sweep [{eff_bottom:.2f}–{eff_top:.2f}]", "passed": (edge_pass and sweep_pass), "detail": f"Edge/POI: {poi_hit.label if poi_hit else ('YES' if edge_pass else 'MID/NO')} | Sweep: {'YES' if sweep_pass else 'NO'}"},
+            {"rule": f"3. FVG / OB / Edge + Sweep [{eff_bottom:.2f}–{eff_top:.2f}]", "passed": (edge_pass and sweep_pass), "detail": f"POI: {poi_hit.label if poi_hit else ('YES' if edge_pass else 'MID/NO')} | Sweep: {'YES' if sweep_pass else 'NO'}"},
             {"rule": "4. Closed 5M Confirmation", "passed": has_trade, "detail": f"Closed: {c5_closed_1['open']:.2f}➔{c5_closed_1['close']:.2f} | Live: {c5_forming['close']:.2f}"},
         ]
 
@@ -261,7 +290,7 @@ class MeirajStrategyEngine:
             "tp2_pips": tp2_pips,
             "rr_ratio": rr_ratio,
             "recommended_lot": lot_size,
-            "is_reload": False,
+            "is_reload": is_reload,
             "waiting_reason": waiting_reason,
             "watch_zone": watch_zone,
             "required_confirmation": req_confirm,
@@ -274,7 +303,7 @@ class MeirajStrategyEngine:
                 "m15": m15_info,
                 "m5": m5_info,
             },
-            "action_guide": waiting_reason if not has_trade else f"Enter {lot_size} lot {direction} at {entry:.2f} | SL: {sl:.2f} | Move SL to Break-Even at +30p ({be_trigger:.2f}).",
+            "action_guide": waiting_reason if not has_trade else f"Enter {lot_size} lot {direction} at {entry:.2f} | SL: {sl:.2f} | TP1 {tp1:.2f} (50-100p scalp: book 50%) | SL to Break-Even at +30p ({be_trigger:.2f})." + (" RE-ENTRY: half lot." if is_reload else ""),
             "news_status": news.folder_state,
             "current_price": round(live_px, 2),
         }

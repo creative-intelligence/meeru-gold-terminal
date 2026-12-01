@@ -12,6 +12,8 @@ interface KeyInstitutionalPoint {
   label: string;
   kind: string;
   timeframe: string;
+  priority_rank?: number;
+  tf_grade?: string;
   price: number;
   zone_high: number;
   zone_low: number;
@@ -195,24 +197,24 @@ export const MTFRangeCard: React.FC<MTFRangeCardProps> = ({
       {rangeData.m5_internal_multi &&
         renderTFPointsBlock(rangeData.m5_internal_multi, false, 'Internal Forming')}
 
-      {/* 5. 🎯 Key Institutional Levels (4H Order Blocks & Major S/R Pivots) */}
+      {/* 5. 🎯 Key Institutional Levels (HTF-Weighted Order Blocks, FVGs & Major S/R) */}
       {rangeData.key_points && rangeData.key_points.length > 0 && (
         <div className="p-2.5 rounded-lg border border-amber-500/35 bg-amber-50/40 dark:bg-institutional-950 flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="font-extrabold text-xs font-mono uppercase text-amber-700 dark:text-amber-400">
-              🎯 Key Levels (4H OBs & Major S/R)
+              🎯 Key Levels (HTF OBs, FVGs & S/R)
             </span>
             <span className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400">
-              {rangeData.key_points.length} Zones
+              4H &gt; 1H &gt; 30M • {rangeData.key_points.length} Zones
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-1">
             {rangeData.key_points.map((kp, idx) => {
               const key = `kp_${idx}`;
-              const isSupply = kp.kind === '4H_OB_SUPPLY' || kp.kind === 'MAJOR_RESISTANCE';
-              const isDemand = kp.kind === '4H_OB_DEMAND' || kp.kind === 'MAJOR_SUPPORT';
-              const isOB = kp.kind.includes('OB');
+              const isSupply = kp.kind.includes('SUPPLY') || kp.kind === 'MAJOR_RESISTANCE';
+              const isDemand = kp.kind.includes('DEMAND') || kp.kind === 'MAJOR_SUPPORT';
+              const isZone = kp.kind.includes('OB') || kp.kind.includes('FVG');
               const distText = `${kp.distance_pips >= 0 ? '+' : ''}${kp.distance_pips.toFixed(0)}p`;
 
               return (
@@ -236,13 +238,13 @@ export const MTFRangeCard: React.FC<MTFRangeCardProps> = ({
                       {kp.label}
                     </span>
                     <span className="text-[9.5px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
-                      ({kp.status}{!isOB && kp.touches > 1 ? ` ${kp.touches}x` : ''})
+                      ({kp.status}{!isZone && kp.touches > 1 ? ` ${kp.touches}x` : ''})
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 ml-2 font-mono">
                     <span className="text-[9.5px] text-slate-500 dark:text-slate-400">{distText}</span>
                     <span className="font-extrabold text-slate-900 dark:text-white">
-                      {isOB ? `${kp.zone_low.toFixed(2)}–${kp.zone_high.toFixed(2)}` : kp.price.toFixed(2)}
+                      {isZone ? `${kp.zone_low.toFixed(2)}–${kp.zone_high.toFixed(2)}` : kp.price.toFixed(2)}
                     </span>
                     {copiedKey === key ? (
                       <Check className="w-3 h-3 text-emerald-500" />

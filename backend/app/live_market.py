@@ -1,11 +1,21 @@
+import os
 import urllib.request
 import json
 import time
 import logging
 import threading
-from typing import Dict, List, Any, Tuple
+from typing import Dict, List, Any, Tuple, Optional
+
+from . import config  # noqa: F401  (loads .env so OANDA_* variables are available)
 
 logger = logging.getLogger(__name__)
+
+_OANDA_GRAN = {"5m": "M5", "15m": "M15", "30m": "M30", "1h": "H1", "4h": "H4", "1d": "D"}
+_OANDA_RETRY_AFTER_SEC = 60.0
+
+
+class _Backoff(Exception):
+    pass
 
 class LiveMarketService:
     """
@@ -19,19 +29,105 @@ class LiveMarketService:
     _klines_cache: Dict[str, Tuple[float, List[Dict[str, float]]]] = {}
     _quote_lock = threading.Lock()
     _klines_lock = threading.Lock()
+    _oanda_down_until: float = 0.0
+    _oanda_daily: Tuple[float, Dict[str, float]] = (0.0, {})
+    last_source: str = "STARTING"
+    _tv_down_until: float = 0.0
+    _QUOTE_TTL = 2.0  # one upstream quote per ~2s no matter how many viewers/engines ask
+
+    # ---------------- OANDA (official practice/live REST API) ----------------
+    @classmethod
+    def oanda_configured(cls) -> bool:
+        return bool(os.environ.get("OANDA_TOKEN", "").strip() and os.environ.get("OANDA_ACCOUNT_ID", "").strip())
+
+    @classmethod
+    def _oanda_get(cls, path: str) -> Optional[dict]:
+        """GET from OANDA. Returns None (and backs off 60s) on any failure so callers fall back."""
+        if not cls.oanda_configured() or time.time() < cls._oanda_down_until:
+            return None
+        host = "api-fxtrade.oanda.com" if os.environ.get("OANDA_ENV", "practice").lower() == "live" else "api-fxpractice.oanda.com"
+        try:
+            req = urllib.request.Request(
+                f"https://{host}{path}",
+                headers={
+                    "Authorization": f"Bearer {os.environ['OANDA_TOKEN'].strip()}",
+                    "Accept-Datetime-Format": "UNIX",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as e:  # never log the token
+            cls._oanda_down_until = time.time() + _OANDA_RETRY_AFTER_SEC
+            logger.warning(f"OANDA request failed ({type(e).__name__}); falling back for {int(_OANDA_RETRY_AFTER_SEC)}s")
+            return None
+
+    @classmethod
+    def _oanda_candles(cls, interval: str, limit: int) -> List[Dict[str, float]]:
+        gran = _OANDA_GRAN.get(interval)
+        if not gran:
+            return []
+        data = cls._oanda_get(f"/v3/instruments/XAU_USD/candles?granularity={gran}&count={int(limit)}&price=M")
+        out: List[Dict[str, float]] = []
+        for c in (data or {}).get("candles", []):
+            m = c.get("mid")
+            if not m:
+                continue
+            out.append({
+                "time_ms": int(float(c["time"]) * 1000),
+                "open": round(float(m["o"]), 2),
+                "high": round(float(m["h"]), 2),
+                "low": round(float(m["l"]), 2),
+                "close": round(float(m["c"]), 2),
+                "volume": float(c.get("volume", 0)),
+            })
+        return out
+
+    @classmethod
+    def _oanda_quote(cls) -> Optional[Dict[str, float]]:
+        acc = os.environ.get("OANDA_ACCOUNT_ID", "").strip()
+        data = cls._oanda_get(f"/v3/accounts/{acc}/pricing?instruments=XAU_USD")
+        try:
+            p = data["prices"][0]
+            px = (float(p["bids"][0]["price"]) + float(p["asks"][0]["price"])) / 2.0
+        except Exception:
+            return None
+        ts, daily = cls._oanda_daily
+        if time.time() - ts > 60 or not daily:
+            d = cls._oanda_candles("1d", 1)
+            if d:
+                daily = {"open": d[-1]["open"], "high": d[-1]["high"], "low": d[-1]["low"]}
+                cls._oanda_daily = (time.time(), daily)
+        return {
+            "price": round(px, 2),
+            "open": daily.get("open", round(px, 2)),
+            "high": max(daily.get("high", px), round(px, 2)),
+            "low": min(daily.get("low", px), round(px, 2)),
+            "spread_offset": 0.0,
+        }
 
     @classmethod
     def get_live_oanda_quote(cls) -> Dict[str, float]:
         now = time.time()
-        if cls._cache_oanda_stats and (now - cls._cache_ts) < 0.5:
+        if cls._cache_oanda_stats and (now - cls._cache_ts) < cls._QUOTE_TTL:
             return cls._cache_oanda_stats
 
         with cls._quote_lock:
             now = time.time()
-            if cls._cache_oanda_stats and (now - cls._cache_ts) < 0.5:
+            if cls._cache_oanda_stats and (now - cls._cache_ts) < cls._QUOTE_TTL:
                 return cls._cache_oanda_stats
 
+        oq = cls._oanda_quote()
+        if oq:
+            cls._cache_price = oq["price"]
+            cls._cache_oanda_stats = oq
+            cls._cache_ts = now
+            cls.last_source = "OANDA_API"
+            return oq
+
+        cls.last_source = "TRADINGVIEW_SCANNER+PAXG_CANDLES"
         try:
+            if now < cls._tv_down_until:
+                raise _Backoff()
             req = urllib.request.Request(
                 "https://scanner.tradingview.com/global/scan",
                 data=json.dumps({
@@ -74,11 +170,11 @@ class LiveMarketService:
                 }
                 cls._cache_ts = now
                 return cls._cache_oanda_stats
+        except _Backoff:
+            pass
         except Exception as e:
             logger.warning(f"Live OANDA quote fetch failed: {e}")
-
-        if cls._cache_oanda_stats:
-            return cls._cache_oanda_stats
+            cls._tv_down_until = now + 10.0  # back off (e.g. HTTP 429) and use the Binance backup meanwhile
 
         # Dynamic live backup from Binance PAXGUSDT if TradingView briefly throttles
         try:
@@ -88,14 +184,16 @@ class LiveMarketService:
             )
             with urllib.request.urlopen(req_bk, timeout=3.0) as resp_bk:
                 bk = json.loads(resp_bk.read().decode("utf-8"))
-            px = round(float(bk["lastPrice"]), 2)
+            off = float(cls._cache_oanda_stats.get("spread_offset", 0.0)) if cls._cache_oanda_stats else 0.0
+            px = round(float(bk["lastPrice"]) + off, 2)
+            cls.last_source = "BINANCE_PAXG_BACKUP"
             cls._cache_price = px
             cls._cache_oanda_stats = {
                 "price": px,
-                "open": round(float(bk.get("openPrice", px)), 2),
-                "high": round(float(bk.get("highPrice", px)), 2),
-                "low": round(float(bk.get("lowPrice", px)), 2),
-                "spread_offset": 0.0,
+                "open": round(float(bk.get("openPrice", px)) + off, 2),
+                "high": round(float(bk.get("highPrice", px)) + off, 2),
+                "low": round(float(bk.get("lowPrice", px)) + off, 2),
+                "spread_offset": off,
             }
             cls._cache_ts = now
             return cls._cache_oanda_stats
@@ -114,30 +212,29 @@ class LiveMarketService:
     def get_live_price(cls) -> float:
         return cls.get_live_oanda_quote()["price"]
 
+    _FETCH_MIN = 150      # one fetch per timeframe serves every caller (they slice what they need)
+    _CANDLE_TTL = 6.0
+
     @classmethod
     def get_intraday_candles(cls, interval: str = "5m", limit: int = 30) -> List[Dict[str, float]]:
         now = time.time()
-        cache_key = f"{interval}_{limit}"
         cached_fallback: List[Dict[str, float]] = []
-        if cache_key in cls._klines_cache:
-            ts, cached = cls._klines_cache[cache_key]
+        hit = cls._klines_cache.get(interval)
+        if hit:
+            ts, cached = hit
             cached_fallback = cached
-            if (now - ts) < 6.0:
-                return cached
+            if (now - ts) < cls._CANDLE_TTL and len(cached) >= limit:
+                return cached[-limit:]
 
-        with cls._klines_lock:
-            now = time.time()
-            if cache_key in cls._klines_cache:
-                ts, cached = cls._klines_cache[cache_key]
-                cached_fallback = cached
-                if (now - ts) < 6.0:
-                    return cached
+        fetch_limit = max(limit, cls._FETCH_MIN)
+        oc = cls._oanda_candles(interval, fetch_limit)
+        if oc:
+            cls._klines_cache[interval] = (now, oc)
+            return oc[-limit:]
 
-            quote = cls.get_live_oanda_quote()
-            offset = quote.get("spread_offset", 0.0)
-
+        offset = cls.get_live_oanda_quote().get("spread_offset", 0.0)
         try:
-            url = f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={interval}&limit={limit}"
+            url = f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={interval}&limit={min(fetch_limit, 1000)}"
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=4.0) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
@@ -152,10 +249,10 @@ class LiveMarketService:
                     "close": round(float(k[4]) + offset, 2),
                     "volume": float(k[5]),
                 })
-            cls._klines_cache[cache_key] = (now, candles)
-            return candles
+            cls._klines_cache[interval] = (now, candles)
+            return candles[-limit:]
         except Exception as e:
             logger.warning(f"Intraday klines fetch failed: {e}")
-            return cached_fallback
+            return cached_fallback[-limit:]
 
 live_market = LiveMarketService()

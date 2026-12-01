@@ -42,7 +42,7 @@ export const MeirajRulebookModal: React.FC<ModalProps> = ({ isOpen, onClose }) =
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750">
                 <b className="text-gold-600 dark:text-gold-400">Gate 1: Economic News Shield</b>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Red folder = Strict freeze (-30m to +15m). Orange = 50% lot size. Green = Good to go.</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Both Red &amp; Orange USD news windows = Strict freeze (-30m to +15m, NO TRADING). Clear = Good to go.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750">
                 <b className="text-gold-600 dark:text-gold-400">Gate 2: 4H MSS Authenticity</b>
@@ -57,8 +57,8 @@ export const MeirajRulebookModal: React.FC<ModalProps> = ({ isOpen, onClose }) =
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Obvious BSL (equal highs) or SSL (equal lows) must be swept first to fuel order flow.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750">
-                <b className="text-gold-600 dark:text-gold-400">Gate 5: POI & Breaker Confluence</b>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Fresh or solid unmitigated Order Block or Breaker shelf depth verification.</p>
+                <b className="text-gold-600 dark:text-gold-400">Gate 5: OB &amp; FVG Hierarchy (HTF &gt; LTF)</b>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Unmitigated Order Blocks (OB) &amp; Fair Value Gaps (FVG). Larger Timeframe = Stronger Reliability (4H &gt; 1H &gt; 30M &gt; 15M).</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750">
                 <b className="text-gold-600 dark:text-gold-400">Gate 6: Confirmation Candle</b>

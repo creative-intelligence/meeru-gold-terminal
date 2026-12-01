@@ -18,8 +18,10 @@ class MarkedLevel(BaseModel):
 
 class KeyInstitutionalPoint(BaseModel):
     label: str
-    kind: str  # "4H_OB_SUPPLY", "4H_OB_DEMAND", "MAJOR_RESISTANCE", "MAJOR_SUPPORT", "SR_FLIP"
+    kind: str  # "OB_SUPPLY", "OB_DEMAND", "FVG_SUPPLY", "FVG_DEMAND", "MAJOR_RESISTANCE", "MAJOR_SUPPORT", "SR_FLIP"
     timeframe: str
+    priority_rank: int = 1  # 4=4H, 3=1H, 2=30M, 1=15M (larger TF = stronger OB/FVG)
+    tf_grade: str = "LTF"
     price: float
     zone_high: float
     zone_low: float
@@ -190,69 +192,142 @@ class RangeEngine:
     def _extract_key_institutional_points(
         c_4h: List[Dict[str, float]],
         c_1h: List[Dict[str, float]],
+        c_30m: List[Dict[str, float]],
+        c_15m: List[Dict[str, float]],
         current_price: float,
     ) -> List[KeyInstitutionalPoint]:
-        """Deep-analyzes 4H Order Blocks and 4H/1H Major Support & Resistance pivots."""
+        """Deep-analyzes HTF->LTF Order Blocks, Fair Value Gaps (FVGs), and Major S/R pivots.
+        Strictly ranks higher timeframes stronger (4H > 1H > 30M > 15M) for both FVG & OB.
+        """
         key_pts: List[KeyInstitutionalPoint] = []
+        tf_configs = [
+            ("4H", c_4h[:-1] if len(c_4h) > 3 else c_4h, 4, "PRIME", 8.0, 2.0),
+            ("1H", c_1h[:-1] if len(c_1h) > 4 else c_1h, 3, "STRONG", 5.0, 1.2),
+            ("30M", c_30m[:-1] if len(c_30m) > 5 else c_30m, 2, "VALID", 3.5, 0.9),
+            ("15M", c_15m[:-1] if len(c_15m) > 6 else c_15m, 1, "MICRO", 2.5, 0.7),
+        ]
+
+        ob_fvg_candidates: List[KeyInstitutionalPoint] = []
+
+        # 1. Scan Order Blocks & 3-Candle Fair Value Gaps (FVGs) ordered 4H -> 1H -> 30M -> 15M
+        for tf_name, candles, rank, grade, min_ob_disp, min_fvg_gap in tf_configs:
+            if len(candles) < 4:
+                continue
+
+            # Fair Value Gaps (FVG: 3-candle imbalance c[i-1], c[i], c[i+1])
+            for i in range(len(candles) - 2, 0, -1):
+                c_prev = candles[i - 1]
+                c_next = candles[i + 1]
+                after = candles[i + 2:]
+
+                # Bearish FVG (Supply Gap)
+                if c_next["high"] < c_prev["low"] and (c_prev["low"] - c_next["high"]) >= min_fvg_gap:
+                    hi = round(c_prev["low"], 2)
+                    lo = round(c_next["high"], 2)
+                    broken = any(c["close"] > hi for c in after)
+                    if not broken and hi >= current_price - 2.5:
+                        taps = sum(1 for c in after if c["high"] >= lo and c["low"] <= hi)
+                        mid = round((hi + lo) / 2, 2)
+                        ob_fvg_candidates.append(KeyInstitutionalPoint(
+                            label=f"{tf_name} Bearish FVG ({grade})",
+                            kind="FVG_SUPPLY",
+                            timeframe=tf_name,
+                            priority_rank=rank,
+                            tf_grade=f"{tf_name} {grade}",
+                            price=mid,
+                            zone_high=hi,
+                            zone_low=lo,
+                            touches=taps,
+                            status="FRESH" if taps == 0 else "TESTED",
+                            distance_pips=round((mid - current_price) * 10, 1),
+                        ))
+
+                # Bullish FVG (Demand Gap)
+                elif c_next["low"] > c_prev["high"] and (c_next["low"] - c_prev["high"]) >= min_fvg_gap:
+                    hi = round(c_next["low"], 2)
+                    lo = round(c_prev["high"], 2)
+                    broken = any(c["close"] < lo for c in after)
+                    if not broken and lo <= current_price + 2.5:
+                        taps = sum(1 for c in after if c["low"] <= hi and c["high"] >= lo)
+                        mid = round((hi + lo) / 2, 2)
+                        ob_fvg_candidates.append(KeyInstitutionalPoint(
+                            label=f"{tf_name} Bullish FVG ({grade})",
+                            kind="FVG_DEMAND",
+                            timeframe=tf_name,
+                            priority_rank=rank,
+                            tf_grade=f"{tf_name} {grade}",
+                            price=mid,
+                            zone_high=hi,
+                            zone_low=lo,
+                            touches=taps,
+                            status="FRESH" if taps == 0 else "TESTED",
+                            distance_pips=round((mid - current_price) * 10, 1),
+                        ))
+
+            # Order Blocks (4H, 1H, 30M strong institutional bases)
+            if rank >= 2:
+                for i in range(len(candles) - 2, 0, -1):
+                    cur = candles[i]
+                    nxt = candles[i + 1]
+                    cur_body = abs(cur["close"] - cur["open"])
+                    nxt_body = abs(nxt["close"] - nxt["open"])
+                    after = candles[i + 2:]
+
+                    if cur["close"] > cur["open"] and nxt["close"] < nxt["open"] and nxt_body >= max(cur_body * 1.1, min_ob_disp):
+                        hi = round(cur["high"], 2)
+                        lo = round(min(cur["open"], cur["close"]), 2)
+                        if not any(c["close"] > hi for c in after):
+                            taps = sum(1 for c in after if c["high"] >= lo and c["low"] <= hi)
+                            mid = round((hi + lo) / 2, 2)
+                            ob_fvg_candidates.append(KeyInstitutionalPoint(
+                                label=f"{tf_name} Bearish OB ({grade})",
+                                kind="OB_SUPPLY",
+                                timeframe=tf_name,
+                                priority_rank=rank,
+                                tf_grade=f"{tf_name} {grade}",
+                                price=mid,
+                                zone_high=hi,
+                                zone_low=lo,
+                                touches=taps,
+                                status="FRESH" if taps == 0 else "TESTED",
+                                distance_pips=round((mid - current_price) * 10, 1),
+                            ))
+
+                    elif cur["close"] < cur["open"] and nxt["close"] > nxt["open"] and nxt_body >= max(cur_body * 1.1, min_ob_disp):
+                        hi = round(max(cur["open"], cur["close"]), 2)
+                        lo = round(cur["low"], 2)
+                        if not any(c["close"] < lo for c in after):
+                            taps = sum(1 for c in after if c["low"] <= hi and c["high"] >= lo)
+                            mid = round((hi + lo) / 2, 2)
+                            ob_fvg_candidates.append(KeyInstitutionalPoint(
+                                label=f"{tf_name} Bullish OB ({grade})",
+                                kind="OB_DEMAND",
+                                timeframe=tf_name,
+                                priority_rank=rank,
+                                tf_grade=f"{tf_name} {grade}",
+                                price=mid,
+                                zone_high=hi,
+                                zone_low=lo,
+                                touches=taps,
+                                status="FRESH" if taps == 0 else "TESTED",
+                                distance_pips=round((mid - current_price) * 10, 1),
+                            ))
+
+        # Keep strongest HTF OBs & FVGs first (4H > 1H > 30M > 15M), preferring fresh and nearest, max 5 zones
+        ob_fvg_candidates.sort(key=lambda z: (z.priority_rank, 1 if z.status == "FRESH" else 0, -abs(z.distance_pips)), reverse=True)
+        for cand in ob_fvg_candidates:
+            if len(key_pts) >= 5:
+                break
+            # Allow one OB and one FVG per price band unless almost identical price & same kind
+            if any(abs(cand.price - ex.price) < 1.8 and cand.kind == ex.kind for ex in key_pts):
+                continue
+            key_pts.append(cand)
+
+        # 2. Extract Major 4H & 1H Swing Support / Resistance pivots (with touch count)
         closed_4h = c_4h[:-1] if len(c_4h) > 3 else c_4h
         closed_1h = c_1h[:-1] if len(c_1h) > 5 else c_1h
-
-        # 1. Detect unmitigated 4H Supply & Demand Order Blocks
-        supply_obs = 0
-        demand_obs = 0
-        for i in range(len(closed_4h) - 2, 0, -1):
-            cur = closed_4h[i]
-            nxt = closed_4h[i + 1]
-            cur_body = abs(cur["close"] - cur["open"])
-            nxt_body = abs(nxt["close"] - nxt["open"])
-
-            # 4H Bearish Supply OB (last green candle before strong bearish displacement)
-            if cur["close"] > cur["open"] and nxt["close"] < nxt["open"] and (nxt_body >= max(cur_body * 1.1, 8.0)) and supply_obs < 2:
-                hi = round(cur["high"], 2)
-                lo = round(min(cur["open"], cur["close"]), 2)
-                after = closed_4h[i + 2:]
-                taps = sum(1 for c in after if c["high"] >= lo and c["low"] <= hi)
-                broken = any(c["close"] > hi for c in after)
-                if not broken:
-                    supply_obs += 1
-                    mid = round((hi + lo) / 2, 2)
-                    key_pts.append(KeyInstitutionalPoint(
-                        label="4H Bearish OB (Supply)",
-                        kind="4H_OB_SUPPLY",
-                        timeframe="4H",
-                        price=mid,
-                        zone_high=hi,
-                        zone_low=lo,
-                        touches=taps,
-                        status="FRESH" if taps == 0 else "TESTED",
-                        distance_pips=round((mid - current_price) * 10, 1),
-                    ))
-
-            # 4H Bullish Demand OB (last red candle before strong bullish displacement or deep wick reclaim)
-            elif cur["close"] < cur["open"] and nxt["close"] > nxt["open"] and (nxt_body >= max(cur_body * 1.1, 8.0)) and demand_obs < 2:
-                hi = round(max(cur["open"], cur["close"]), 2)
-                lo = round(cur["low"], 2)
-                after = closed_4h[i + 2:]
-                taps = sum(1 for c in after if c["low"] <= hi and c["high"] >= lo)
-                broken = any(c["close"] < lo for c in after)
-                if not broken:
-                    demand_obs += 1
-                    mid = round((hi + lo) / 2, 2)
-                    key_pts.append(KeyInstitutionalPoint(
-                        label="4H Bullish OB (Demand)",
-                        kind="4H_OB_DEMAND",
-                        timeframe="4H",
-                        price=mid,
-                        zone_high=hi,
-                        zone_low=lo,
-                        touches=taps,
-                        status="FRESH" if taps == 0 else "TESTED",
-                        distance_pips=round((mid - current_price) * 10, 1),
-                    ))
-
-        # 2. Extract Major 1H & 4H Swing Support / Resistance pivots (with touch count)
         swing_candidates: List[Dict[str, Any]] = []
-        for tf_name, candles in [("4H", closed_4h), ("1H", closed_1h)]:
+        for tf_name, candles, rank in [("4H", closed_4h, 4), ("1H", closed_1h, 3)]:
             if len(candles) < 5:
                 continue
             for i in range(2, len(candles) - 2):
@@ -263,18 +338,17 @@ class RangeEngine:
 
                 if candles[i]["high"] >= win_hi:
                     touches = sum(1 for c in candles if abs(max(c["open"], c["close"]) - b_hi) <= 1.8 or abs(c["high"] - candles[i]["high"]) <= 1.8)
-                    swing_candidates.append({"tf": tf_name, "price": round(b_hi, 2), "touches": touches, "type": "RES"})
+                    swing_candidates.append({"tf": tf_name, "rank": rank, "price": round(b_hi, 2), "touches": touches, "type": "RES"})
                 if candles[i]["low"] <= win_lo:
                     touches = sum(1 for c in candles if abs(min(c["open"], c["close"]) - b_lo) <= 1.8 or abs(c["low"] - candles[i]["low"]) <= 1.8)
-                    swing_candidates.append({"tf": tf_name, "price": round(b_lo, 2), "touches": touches, "type": "SUP"})
+                    swing_candidates.append({"tf": tf_name, "rank": rank, "price": round(b_lo, 2), "touches": touches, "type": "SUP"})
 
-        # Deduplicate nearby levels (within $2.50 of existing OB or S/R)
         kept_prices = [kp.price for kp in key_pts]
-        swing_candidates.sort(key=lambda s: (s["touches"], 1 if s["tf"] == "4H" else 0), reverse=True)
+        swing_candidates.sort(key=lambda s: (s["rank"], s["touches"]), reverse=True)
 
         sr_added = 0
         for sc in swing_candidates:
-            if sr_added >= 4:
+            if sr_added >= 3:
                 break
             px = sc["price"]
             if any(abs(px - existing) < 2.50 for existing in kept_prices):
@@ -293,6 +367,8 @@ class RangeEngine:
                 label=role_label,
                 kind=kind,
                 timeframe=sc["tf"],
+                priority_rank=sc["rank"],
+                tf_grade=f"{sc['tf']} {'PRIME' if sc['rank'] == 4 else 'STRONG'}",
                 price=px,
                 zone_high=round(px + 0.75, 2),
                 zone_low=round(px - 0.75, 2),
@@ -382,7 +458,7 @@ class RangeEngine:
             h1_separate = h1_pts
 
         m5_internal = cls._detect_conditional_5m_internal(c_5m_all, ltf_pts.range_top, ltf_pts.range_bottom, current_price)
-        key_points = cls._extract_key_institutional_points(c_4h, c_1h_all, current_price)
+        key_points = cls._extract_key_institutional_points(c_4h, c_1h_all, c_30m_all, c_15m_all, current_price)
 
         htf_compat = RangeLevel(
             timeframe="4H HTF",
@@ -434,7 +510,7 @@ class RangeEngine:
             rules_applied=[
                 f"Daily Fresh Ranges for {date_label} anchored post-impulse.",
                 "5M, 15M, 30M share the active box (with 1H when aligned); 4H sits slightly wider.",
-                "4H Order Blocks (Supply/Demand) & Major S/R Pivots extracted dynamically from live structure."
+                "Higher Timeframe Rule: Larger TF gives stronger OBs & FVGs (4H > 1H > 30M > 15M)."
             ]
         )
 

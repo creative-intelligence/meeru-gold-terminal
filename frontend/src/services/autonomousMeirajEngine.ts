@@ -52,11 +52,14 @@ const STORAGE_KEY_LAST_ENTRY_TS = 'meiraj_autonomous_last_entry_ts_v2';
 
 const IS_LOCALHOST = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const IS_STATIC_HOST = typeof window !== 'undefined' && window.location.hostname.endsWith('.hf.space');
-let backendUnavailable = IS_STATIC_HOST && !(import.meta as any).env?.VITE_API_URL;
+// The server (/api/live) is the single source of truth for every viewer. If it is not reachable
+// (e.g. a purely static host) we retry every 30s and meanwhile use the in-browser fallback engine.
+let backendRetryAt = 0;
 
 const API_BASE: string =
   (import.meta as any).env?.VITE_API_URL ||
-  (IS_LOCALHOST ? 'http://localhost:8080' : '');
+  // Vite dev server (5173) talks to the local backend; anywhere else the API is same-origin.
+  (IS_LOCALHOST && typeof window !== 'undefined' && window.location.port === '5173' ? 'http://localhost:8080' : '');
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 1800): Promise<Response> {
   const controller = new AbortController();
@@ -215,63 +218,103 @@ function extractPostImpulseWindow(candles: Candle[], minBars = 5, maxBars = 12, 
   return candles.slice(-maxBars - 1);
 }
 
-function extractKeyInstitutionalPoints(c4h: Candle[], c1h: Candle[], currentPrice: number) {
+function extractKeyInstitutionalPoints(c4h: Candle[], c1h: Candle[], c30m: Candle[], c15m: Candle[], currentPrice: number) {
   const keyPts: any[] = [];
-  const closed4h = c4h.length > 3 ? c4h.slice(0, -1) : c4h;
-  const closed1h = c1h.length > 5 ? c1h.slice(0, -1) : c1h;
+  const tfConfigs: [string, Candle[], number, string, number, number][] = [
+    ['4H', c4h.length > 3 ? c4h.slice(0, -1) : c4h, 4, 'PRIME', 8.0, 2.0],
+    ['1H', c1h.length > 4 ? c1h.slice(0, -1) : c1h, 3, 'STRONG', 5.0, 1.2],
+    ['30M', c30m.length > 5 ? c30m.slice(0, -1) : c30m, 2, 'VALID', 3.5, 0.9],
+    ['15M', c15m.length > 6 ? c15m.slice(0, -1) : c15m, 1, 'MICRO', 2.5, 0.7],
+  ];
 
-  let supOb = 0;
-  let demOb = 0;
-  for (let i = closed4h.length - 2; i >= 1; i--) {
-    const cur = closed4h[i];
-    const nxt = closed4h[i + 1];
-    const curBody = Math.abs(cur.close - cur.open);
-    const nxtBody = Math.abs(nxt.close - nxt.open);
-    if (cur.close > cur.open && nxt.close < nxt.open && nxtBody >= Math.max(curBody * 1.1, 8.0) && supOb < 2) {
-      const hi = Number(cur.high.toFixed(2));
-      const lo = Number(Math.min(cur.open, cur.close).toFixed(2));
-      const after = closed4h.slice(i + 2);
-      const taps = after.filter((c) => c.high >= lo && c.low <= hi).length;
-      if (!after.some((c) => c.close > hi)) {
-        supOb++;
-        const mid = Number(((hi + lo) / 2).toFixed(2));
-        keyPts.push({ label: '4H Bearish OB (Supply)', kind: '4H_OB_SUPPLY', timeframe: '4H', price: mid, zone_high: hi, zone_low: lo, touches: taps, status: taps === 0 ? 'FRESH' : 'TESTED', distance_pips: Number(((mid - currentPrice) * 10).toFixed(1)) });
+  const candidates: any[] = [];
+  for (const [tf, candles, rank, grade, minObDisp, minFvgGap] of tfConfigs) {
+    if (candles.length < 4) continue;
+
+    // 3-Candle Fair Value Gaps (FVGs) ranked 4H > 1H > 30M > 15M
+    for (let i = candles.length - 2; i >= 1; i--) {
+      const cPrev = candles[i - 1];
+      const cNext = candles[i + 1];
+      const after = candles.slice(i + 2);
+      if (cNext.high < cPrev.low && cPrev.low - cNext.high >= minFvgGap) {
+        const hi = Number(cPrev.low.toFixed(2));
+        const lo = Number(cNext.high.toFixed(2));
+        if (!after.some((c) => c.close > hi) && hi >= currentPrice - 2.5) {
+          const taps = after.filter((c) => c.high >= lo && c.low <= hi).length;
+          const mid = Number(((hi + lo) / 2).toFixed(2));
+          candidates.push({ label: `${tf} Bearish FVG (${grade})`, kind: 'FVG_SUPPLY', timeframe: tf, priority_rank: rank, tf_grade: `${tf} ${grade}`, price: mid, zone_high: hi, zone_low: lo, touches: taps, status: taps === 0 ? 'FRESH' : 'TESTED', distance_pips: Number(((mid - currentPrice) * 10).toFixed(1)) });
+        }
+      } else if (cNext.low > cPrev.high && cNext.low - cPrev.high >= minFvgGap) {
+        const hi = Number(cNext.low.toFixed(2));
+        const lo = Number(cPrev.high.toFixed(2));
+        if (!after.some((c) => c.close < lo) && lo <= currentPrice + 2.5) {
+          const taps = after.filter((c) => c.low <= hi && c.high >= lo).length;
+          const mid = Number(((hi + lo) / 2).toFixed(2));
+          candidates.push({ label: `${tf} Bullish FVG (${grade})`, kind: 'FVG_DEMAND', timeframe: tf, priority_rank: rank, tf_grade: `${tf} ${grade}`, price: mid, zone_high: hi, zone_low: lo, touches: taps, status: taps === 0 ? 'FRESH' : 'TESTED', distance_pips: Number(((mid - currentPrice) * 10).toFixed(1)) });
+        }
       }
-    } else if (cur.close < cur.open && nxt.close > nxt.open && nxtBody >= Math.max(curBody * 1.1, 8.0) && demOb < 2) {
-      const hi = Number(Math.max(cur.open, cur.close).toFixed(2));
-      const lo = Number(cur.low.toFixed(2));
-      const after = closed4h.slice(i + 2);
-      const taps = after.filter((c) => c.low <= hi && c.high >= lo).length;
-      if (!after.some((c) => c.close < lo)) {
-        demOb++;
-        const mid = Number(((hi + lo) / 2).toFixed(2));
-        keyPts.push({ label: '4H Bullish OB (Demand)', kind: '4H_OB_DEMAND', timeframe: '4H', price: mid, zone_high: hi, zone_low: lo, touches: taps, status: taps === 0 ? 'FRESH' : 'TESTED', distance_pips: Number(((mid - currentPrice) * 10).toFixed(1)) });
+    }
+
+    // Order Blocks (4H, 1H, 30M)
+    if (rank >= 2) {
+      for (let i = candles.length - 2; i >= 1; i--) {
+        const cur = candles[i];
+        const nxt = candles[i + 1];
+        const curBody = Math.abs(cur.close - cur.open);
+        const nxtBody = Math.abs(nxt.close - nxt.open);
+        const after = candles.slice(i + 2);
+        if (cur.close > cur.open && nxt.close < nxt.open && nxtBody >= Math.max(curBody * 1.1, minObDisp)) {
+          const hi = Number(cur.high.toFixed(2));
+          const lo = Number(Math.min(cur.open, cur.close).toFixed(2));
+          if (!after.some((c) => c.close > hi)) {
+            const taps = after.filter((c) => c.high >= lo && c.low <= hi).length;
+            const mid = Number(((hi + lo) / 2).toFixed(2));
+            candidates.push({ label: `${tf} Bearish OB (${grade})`, kind: 'OB_SUPPLY', timeframe: tf, priority_rank: rank, tf_grade: `${tf} ${grade}`, price: mid, zone_high: hi, zone_low: lo, touches: taps, status: taps === 0 ? 'FRESH' : 'TESTED', distance_pips: Number(((mid - currentPrice) * 10).toFixed(1)) });
+          }
+        } else if (cur.close < cur.open && nxt.close > nxt.open && nxtBody >= Math.max(curBody * 1.1, minObDisp)) {
+          const hi = Number(Math.max(cur.open, cur.close).toFixed(2));
+          const lo = Number(cur.low.toFixed(2));
+          if (!after.some((c) => c.close < lo)) {
+            const taps = after.filter((c) => c.low <= hi && c.high >= lo).length;
+            const mid = Number(((hi + lo) / 2).toFixed(2));
+            candidates.push({ label: `${tf} Bullish OB (${grade})`, kind: 'OB_DEMAND', timeframe: tf, priority_rank: rank, tf_grade: `${tf} ${grade}`, price: mid, zone_high: hi, zone_low: lo, touches: taps, status: taps === 0 ? 'FRESH' : 'TESTED', distance_pips: Number(((mid - currentPrice) * 10).toFixed(1)) });
+          }
+        }
       }
     }
   }
 
+  candidates.sort((a, b) => (b.priority_rank - a.priority_rank) || ((b.status === 'FRESH' ? 1 : 0) - (a.status === 'FRESH' ? 1 : 0)) || (Math.abs(a.distance_pips) - Math.abs(b.distance_pips)));
+  for (const cand of candidates) {
+    if (keyPts.length >= 5) break;
+    if (keyPts.some((ex) => Math.abs(cand.price - ex.price) < 1.8 && cand.kind === ex.kind)) continue;
+    keyPts.push(cand);
+  }
+
+  const closed4h = c4h.length > 3 ? c4h.slice(0, -1) : c4h;
+  const closed1h = c1h.length > 5 ? c1h.slice(0, -1) : c1h;
   const swings: any[] = [];
-  for (const [tf, arr] of [['4H', closed4h], ['1H', closed1h]] as [string, Candle[]][]) {
+  for (const [tf, arr, rank] of [['4H', closed4h, 4], ['1H', closed1h, 3]] as [string, Candle[], number][]) {
     if (arr.length < 5) continue;
     for (let i = 2; i < arr.length - 2; i++) {
       const win = arr.slice(i - 2, i + 3);
       if (arr[i].high >= Math.max(...win.map((x) => x.high))) {
         const px = Number(Math.max(arr[i].open, arr[i].close).toFixed(2));
         const touches = arr.filter((x) => Math.abs(Math.max(x.open, x.close) - px) <= 1.8).length;
-        swings.push({ tf, price: px, touches, type: 'RES' });
+        swings.push({ tf, rank, price: px, touches, type: 'RES' });
       }
       if (arr[i].low <= Math.min(...win.map((x) => x.low))) {
         const px = Number(Math.min(arr[i].open, arr[i].close).toFixed(2));
         const touches = arr.filter((x) => Math.abs(Math.min(x.open, x.close) - px) <= 1.8).length;
-        swings.push({ tf, price: px, touches, type: 'SUP' });
+        swings.push({ tf, rank, price: px, touches, type: 'SUP' });
       }
     }
   }
   const kept = keyPts.map((k) => k.price);
-  swings.sort((a, b) => b.touches - a.touches);
+  swings.sort((a, b) => (b.rank - a.rank) || (b.touches - a.touches));
   let sr = 0;
   for (const s of swings) {
-    if (sr >= 4) break;
+    if (sr >= 3) break;
     if (kept.some((p) => Math.abs(s.price - p) < 2.5)) continue;
     kept.push(s.price);
     const above = s.price >= currentPrice;
@@ -280,6 +323,8 @@ function extractKeyInstitutionalPoints(c4h: Candle[], c1h: Candle[], currentPric
       label: isFlip ? `${s.tf} S/R Flip Pivot` : `${s.tf} ${above ? 'Major Resistance' : 'Major Support'}`,
       kind: isFlip ? 'SR_FLIP' : above ? 'MAJOR_RESISTANCE' : 'MAJOR_SUPPORT',
       timeframe: s.tf,
+      priority_rank: s.rank,
+      tf_grade: `${s.tf} ${s.rank === 4 ? 'PRIME' : 'STRONG'}`,
       price: s.price,
       zone_high: Number((s.price + 0.75).toFixed(2)),
       zone_low: Number((s.price - 0.75).toFixed(2)),
@@ -604,42 +649,29 @@ async function fetchDynamicBrowserNews(clockStr: string): Promise<any> {
 export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const { dateLabel, clockStr, todayMidnightMs } = getPktDateParts();
 
-  // Attempt Python backend when available (skips cleanly on static hosts)
-  if (!backendUnavailable) {
+  // Shared server snapshot: same price/setup/news for everyone, computed once on the server.
+  if (Date.now() >= backendRetryAt) {
     try {
-      const [resScan, resRanges, resHtf, resNews, resTrade] = await Promise.all([
-        fetchWithTimeout(`${API_BASE}/api/strategy/scanner`, {}, 7000),
-        fetchWithTimeout(`${API_BASE}/api/ranges`, {}, 7000),
-        fetchWithTimeout(`${API_BASE}/api/htf`, {}, 7000),
-        fetchWithTimeout(`${API_BASE}/api/news`, {}, 7000),
-        fetchWithTimeout(`${API_BASE}/api/active-trade`, {}, 7000),
-      ]);
-
-      if (resScan.status === 404) {
-        backendUnavailable = true;
+      const res = await fetchWithTimeout(`${API_BASE}/api/live`, {}, 7000);
+      const isJson = (res.headers.get('content-type') || '').includes('json');
+      if (res.ok && isJson) {
+        const live = await res.json();
+        if (live?.scanner?.setup && live?.ranges && live?.htf) {
+          return {
+            source: 'BACKEND_AND_LIVE',
+            timestamp_pkt: live.scanner.timestamp_pkt || clockStr,
+            live_price: live.scanner.setup.current_price || live.ranges.current_price,
+            scanner: live.scanner,
+            ranges: live.ranges,
+            htf: live.htf,
+            active_trade: live.active_trade || { status: 'NO_ACTIVE_POSITION' },
+            news: live.news || { is_lockout_active: false, current_time_pkt: clockStr, lockout_reason: '' },
+          };
+        }
       }
-
-      if (resScan.ok && resRanges.ok && resHtf.ok) {
-        const [scanner, ranges, htf, news, active_trade] = await Promise.all([
-          resScan.json(),
-          resRanges.json(),
-          resHtf.json(),
-          resNews.ok ? resNews.json() : Promise.resolve({ is_lockout_active: false, current_time_pkt: clockStr, lockout_reason: '' }),
-          resTrade.ok ? resTrade.json() : Promise.resolve({ status: 'NO_ACTIVE_POSITION' }),
-        ]);
-        return {
-          source: 'BACKEND_AND_LIVE',
-          timestamp_pkt: scanner.timestamp_pkt || clockStr,
-          live_price: scanner.setup?.current_price || ranges.current_price,
-          scanner,
-          ranges,
-          htf,
-          active_trade,
-          news,
-        };
-      }
+      if (res.status !== 503) backendRetryAt = Date.now() + 30000; // 503 = server warming up, retry next tick
     } catch {
-      // Seamlessly fall through to 100% browser-autonomous live engine!
+      backendRetryAt = Date.now() + 30000; // fall through to browser fallback engine
     }
   }
 
@@ -691,7 +723,7 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
     h1_multi: shares1h ? null : h1Pts,
     ltf_shared_multi: ltfPts,
     m5_internal_multi: m5Internal,
-    key_points: extractKeyInstitutionalPoints(c4h, c1h, price),
+    key_points: extractKeyInstitutionalPoints(c4h, c1h, c30m, c15m, price),
   };
 
   // Unified HTF Levels & 4H Trend (Single Source of Truth!)
@@ -744,12 +776,27 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
   const premiumZoneMin = effBottom + effSpan * 0.65;
   const discountZoneMax = effBottom + effSpan * 0.35;
 
-  const nearbySellPoi = (ranges.key_points || []).find(
-    (kp: any) => ['4H_OB_SUPPLY', 'MAJOR_RESISTANCE', 'SR_FLIP'].includes(kp.kind) && recentHigh >= kp.zone_low - 1.5 && recentHigh <= kp.zone_high + 3.5 && price >= kp.zone_low - 3.5
-  );
-  const nearbyBuyPoi = (ranges.key_points || []).find(
-    (kp: any) => ['4H_OB_DEMAND', 'MAJOR_SUPPORT', 'SR_FLIP'].includes(kp.kind) && recentLow >= kp.zone_low - 3.5 && recentLow <= kp.zone_high + 1.5 && price <= kp.zone_high + 3.5
-  );
+  const sellPoiCands = (ranges.key_points || [])
+    .filter(
+      (kp: any) =>
+        ['OB_SUPPLY', 'FVG_SUPPLY', '4H_OB_SUPPLY', 'MAJOR_RESISTANCE', 'SR_FLIP'].includes(kp.kind) &&
+        recentHigh >= kp.zone_low - 1.5 &&
+        recentHigh <= kp.zone_high + 3.5 &&
+        price >= kp.zone_low - 3.5
+    )
+    .sort((a: any, b: any) => ((b.priority_rank || 1) - (a.priority_rank || 1)) || ((b.status === 'FRESH' ? 1 : 0) - (a.status === 'FRESH' ? 1 : 0)));
+  const nearbySellPoi = sellPoiCands[0];
+
+  const buyPoiCands = (ranges.key_points || [])
+    .filter(
+      (kp: any) =>
+        ['OB_DEMAND', 'FVG_DEMAND', '4H_OB_DEMAND', 'MAJOR_SUPPORT', 'SR_FLIP'].includes(kp.kind) &&
+        recentLow >= kp.zone_low - 3.5 &&
+        recentLow <= kp.zone_high + 1.5 &&
+        price <= kp.zone_high + 3.5
+    )
+    .sort((a: any, b: any) => ((b.priority_rank || 1) - (a.priority_rank || 1)) || ((b.status === 'FRESH' ? 1 : 0) - (a.status === 'FRESH' ? 1 : 0)));
+  const nearbyBuyPoi = buyPoiCands[0];
 
   const poiSslSwept = Boolean(nearbyBuyPoi) && (recentLow <= nearbyBuyPoi.zone_high + 0.5 || recentLow <= priorLow + 0.5);
   const poiBslSwept = Boolean(nearbySellPoi) && (recentHigh >= nearbySellPoi.zone_low - 0.5 || recentHigh >= priorHigh - 0.5);
@@ -880,7 +927,7 @@ export async function runAutonomousCycle(): Promise<AutonomousSnapshot> {
     rule_checks: [
       { rule: '1. USD News Firewall (Red/Orange)', passed: newsOk, detail: browserNews.folder_state },
       { rule: `2. 4H & 1H Aligned (${direction} Only)`, passed: htfAligned, detail: `4H: ${unified4hTrend} | Daily EQ: ${dailyEq.toFixed(2)} | 1H: ${h1Bias.bias}` },
-      { rule: `3. POI / Edge + Sweep [${effBottom.toFixed(2)}–${effTop.toFixed(2)}]`, passed: edgePass && sweepPass, detail: `Edge/POI: ${poiHit ? poiHit.label : edgePass ? 'YES' : 'NO'} | Sweep: ${sweepPass ? 'YES' : 'NO'}` },
+      { rule: `3. FVG / OB / Edge + Sweep [${effBottom.toFixed(2)}–${effTop.toFixed(2)}]`, passed: edgePass && sweepPass, detail: `POI: ${poiHit ? poiHit.label : edgePass ? 'YES' : 'NO'} | Sweep: ${sweepPass ? 'YES' : 'NO'}` },
       { rule: '4. Closed 5M Confirmation', passed: hasTrade, detail: `Closed: ${cClosed.open.toFixed(2)}➔${cClosed.close.toFixed(2)} | Live: ${cForming.close.toFixed(2)}` },
     ],
     mtf_bias: { h4: h4Bias, h1: h1Bias, m30: m30Bias, m15: m15Bias, m5: m5Bias },
