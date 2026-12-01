@@ -193,6 +193,11 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {/* Top-Most Bold Disclaimer Banner (Visible Immediately on All Devices) */}
+      <div className="shrink-0 border-b border-amber-300 dark:border-amber-500/40 bg-amber-100 dark:bg-amber-950/70 px-2.5 sm:px-4 py-1.5 text-center text-[10.5px] sm:text-xs font-bold leading-snug text-amber-950 dark:text-amber-200 z-50">
+        ⚠️ EDUCATIONAL PURPOSES ONLY — NOT FINANCIAL ADVICE. Trade setups are for learning; trading gold carries high risk and you can lose money. Always manage your own risk.
+      </div>
+
       {/* Top Cockpit Header (Responsive Height) */}
       <header className="min-h-12 py-1.5 sm:py-0 sm:h-12 shrink-0 border-b border-slate-200 dark:border-institutional-800 bg-white/95 dark:bg-institutional-900/95 backdrop-blur px-2.5 sm:px-3 flex items-center justify-between gap-2 z-40 transition-colors">
         {/* Brand & Identity */}
@@ -436,11 +441,6 @@ export const App: React.FC = () => {
           </div>
         </div>
       </main>
-
-      {/* Disclaimer (always visible) */}
-      <footer className="shrink-0 border-t border-slate-200 dark:border-institutional-800 bg-amber-50 dark:bg-institutional-900 px-2.5 sm:px-3 py-1.5 text-center text-[10px] sm:text-[11px] font-medium leading-snug text-amber-800 dark:text-amber-300">
-        ⚠️ Educational purposes only — not financial advice. Trade setups are for learning; trading gold carries high risk and you can lose money. Always manage your own risk.
-      </footer>
 
       {/* Interactive Rulebook Modal */}
       <MeirajRulebookModal
