@@ -1,0 +1,28 @@
+{
+  "total_target": 50,
+  "completed_count": 1,
+  "last_trade_candle_ts": 1796103300000,
+  "last_scan_status": "NO_TRADE_WAITING",
+  "active_trade": null,
+  "completed_trades": [
+    {
+      "trade_number": 1,
+      "trade_id": "MEIRAJ_001",
+      "symbol": "OANDA:XAUUSD",
+      "direction": "SELL",
+      "setup_name": "Meiraj Live Edge-to-Edge Short (#1/50)",
+      "entry_price": 3632.21,
+      "exit_price": 3632.21,
+      "sl_price": 3638.21,
+      "tp1": 3615.14,
+      "tp2": 3589.44,
+      "lot_size": 0.01,
+      "outcome": "BREAK_EVEN",
+      "final_pips": -4.9,
+      "pnl_usd": -0.49,
+      "entry_time": "2026-12-01 10:39 PKT",
+      "exit_time": "2026-12-01 10:46 PKT"
+    }
+  ],
+  "last_updated": "2026-12-01 11:37:03 PKT"
+}

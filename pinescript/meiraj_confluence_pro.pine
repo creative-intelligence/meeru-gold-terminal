@@ -1,0 +1,83 @@
+//@version=5
+indicator("Meiraj Institutional Gold Confluence Pro [M-IGOS]", overlay=true, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+
+// ==============================================================================
+// 🏛️ INPUTS & CONFIGURATION
+// ==============================================================================
+grp_htf = "Higher Timeframe Ranges (Monthly, Weekly, Daily)"
+show_pm = input.bool(true, "Show Previous Month (PMH / PML)", group=grp_htf)
+show_pw = input.bool(true, "Show Previous Week (PWH / PWL)", group=grp_htf)
+show_pd = input.bool(true, "Show Previous Day (PDH / PDL)", group=grp_htf)
+
+grp_smc = "Smart Money Concepts & Order Blocks"
+show_ob = input.bool(true, "Show Order Blocks", group=grp_smc)
+show_ms = input.bool(true, "Show MSS / BOS", group=grp_smc)
+show_liq = input.bool(true, "Show BSL & SSL Liquidity Sweeps", group=grp_smc)
+sweep_wick_threshold = input.float(50.0, "Confirmation Candle Rejection Wick %", minval=30.0, maxval=80.0, group=grp_smc)
+
+grp_alerts = "Webhook & Alert Engine"
+webhook_secret = input.string("MEIRAJ_GOLD_SECRET", "Webhook Secret Key", group=grp_alerts)
+
+// ==============================================================================
+// 📅 HTF LEVELS (Monthly, Weekly, Daily)
+// ==============================================================================
+// Previous Month High & Low
+pmh = request.security(syminfo.tickerid, "1M", high[1], lookahead=barmerge.lookahead_on)
+pml = request.security(syminfo.tickerid, "1M", low[1], lookahead=barmerge.lookahead_on)
+pmeq = (pmh + pml) / 2.0
+
+// Previous Week High & Low
+pwh = request.security(syminfo.tickerid, "1W", high[1], lookahead=barmerge.lookahead_on)
+pwl = request.security(syminfo.tickerid, "1W", low[1], lookahead=barmerge.lookahead_on)
+pweq = (pwh + pwl) / 2.0
+
+// Previous Day High & Low
+pdh = request.security(syminfo.tickerid, "1D", high[1], lookahead=barmerge.lookahead_on)
+pdl = request.security(syminfo.tickerid, "1D", low[1], lookahead=barmerge.lookahead_on)
+pdeq = (pdh + pdl) / 2.0
+
+// Plotting HTF Levels
+plot(show_pm ? pmh : na, "PMH", color=color.new(color.maroon, 20), linewidth=2, style=plot.style_line)
+plot(show_pm ? pml : na, "PML", color=color.new(color.maroon, 20), linewidth=2, style=plot.style_line)
+plot(show_pw ? pwh : na, "PWH", color=color.new(color.purple, 30), linewidth=2, style=plot.style_line)
+plot(show_pw ? pwl : na, "PWL", color=color.new(color.purple, 30), linewidth=2, style=plot.style_line)
+plot(show_pd ? pdh : na, "PDH", color=color.new(color.orange, 40), linewidth=1, style=plot.style_line)
+plot(show_pd ? pdl : na, "PDL", color=color.new(color.orange, 40), linewidth=1, style=plot.style_line)
+
+// ==============================================================================
+// 💧 LIQUIDITY SWEEP & CONFIRMATION CANDLE ENGINE
+// ==============================================================================
+candle_range = high - low
+upper_wick = high - math.max(open, close)
+lower_wick = math.min(open, close) - low
+body_size = math.abs(close - open)
+
+upper_wick_pct = candle_range > 0 ? (upper_wick / candle_range) * 100.0 : 0.0
+lower_wick_pct = candle_range > 0 ? (lower_wick / candle_range) * 100.0 : 0.0
+
+// Sweep Conditions:
+// 1. High poked above recent swing or PDH/PWH, but closed lower with massive upper wick
+swing_high = ta.highest(high[1], 10)
+swing_low = ta.lowest(low[1], 10)
+
+bsl_swept = (high > swing_high) and (close < swing_high) and (upper_wick_pct >= sweep_wick_threshold)
+ssl_swept = (low < swing_low) and (close > swing_low) and (lower_wick_pct >= sweep_wick_threshold)
+
+// Visual Confirmation Labels
+if (bsl_swept and show_liq)
+    label.new(bar_index, high, "BSL SWEPT\n(U-Turn Short)", color=color.red, textcolor=color.white, style=label.style_label_down, size=size.small)
+
+if (ssl_swept and show_liq)
+    label.new(bar_index, low, "SSL SWEPT\n(U-Turn Long)", color=color.green, textcolor=color.white, style=label.style_label_up, size=size.small)
+
+// Bar Coloring for Confirmed Sweeps
+barcolor(bsl_swept ? color.red : ssl_swept ? color.green : na)
+
+// ==============================================================================
+// 🔔 WEBHOOK ALERTS (Connects to Meiraj Gold Web App)
+// ==============================================================================
+if (bsl_swept)
+    alert('{"event": "BSL_SWEEP_CONFIRMED", "symbol": "' + syminfo.ticker + '", "price": ' + str.tostring(close) + ', "direction": "SELL", "wick_pct": ' + str.tostring(upper_wick_pct) + '}', alert.freq_once_per_bar_close)
+
+if (ssl_swept)
+    alert('{"event": "SSL_SWEEP_CONFIRMED", "symbol": "' + syminfo.ticker + '", "price": ' + str.tostring(close) + ', "direction": "BUY", "wick_pct": ' + str.tostring(lower_wick_pct) + '}', alert.freq_once_per_bar_close)

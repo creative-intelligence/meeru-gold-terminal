@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "MEERU GOLD TERMINAL - TradingView Full Dashboard",
+  "version": "2.2.0",
+  "description": "Complete Institutional Dashboard for TradingView. Auto-marks 4H/1H/30m/15m/5m Ranges, Forex Factory News Shield, TradingView Built-in Tool Automator, 7-Gate Engine, and Point A -> Point B Roadmaps.",
+  "icons": {
+    "48": "icon.png"
+  },
+  "permissions": [
+    "storage",
+    "clipboardWrite"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.tradingview.com/*",
+        "*://tradingview.com/*"
+      ],
+      "js": ["content.js"],
+      "css": ["overlay.css"],
+      "run_at": "document_end"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MEERU GOLD Full Dashboard"
+  },
+  "host_permissions": [
+    "http://localhost:8080/*",
+    "https://nfs.faireconomy.media/*"
+  ]
+}

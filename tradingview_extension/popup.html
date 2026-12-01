@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>MEERU GOLD HUD</title>
+  <style>
+    body {
+      width: 300px;
+      padding: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #07090e;
+      color: #f8fafc;
+      font-size: 12px;
+      margin: 0;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 8px;
+    }
+    .badge {
+      background: #f59e0b;
+      color: #000;
+      font-weight: 800;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    h3 { margin: 0; font-size: 13px; color: #fff; text-transform: uppercase; letter-spacing: 0.5px; }
+    p { margin: 0 0 10px; color: #94a3b8; font-size: 11px; line-height: 1.4; }
+    .status-card {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      padding: 8px;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 10.5px;
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .status-item { display: flex; justify-content: space-between; }
+    .val-green { color: #10b981; font-weight: bold; }
+    .val-gold { color: #f59e0b; font-weight: bold; }
+    .btn-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .btn {
+      display: block;
+      text-align: center;
+      background: #f59e0b;
+      color: #000;
+      font-weight: 800;
+      text-decoration: none;
+      padding: 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      transition: background 0.15s ease;
+    }
+    .btn:hover { background: #d97706; }
+    .btn-tv {
+      background: #1e293b;
+      color: #38bdf8;
+      border: 1px solid #38bdf8;
+    }
+    .btn-tv:hover { background: rgba(56, 189, 248, 0.15); }
+    .steps-box {
+      margin-top: 10px;
+      padding: 8px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 6px;
+      font-size: 10.5px;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+    .steps-box b { color: #fbbf24; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <span class="badge">⚡ M-IGOS</span>
+    <h3>MEERU GOLD HUD</h3>
+  </div>
+  <p>Active on <b>tradingview.com/chart/</b>. Opens as an institutional cockpit sidebar & floating quickbar directly over TradingView.</p>
+  
+  <div class="status-card">
+    <div class="status-item">
+      <span>Backend Engine:</span>
+      <span class="val-green">CONNECTED (8080)</span>
+    </div>
+    <div class="status-item">
+      <span>News Shield:</span>
+      <span class="val-green">FOREX FACTORY SYNC</span>
+    </div>
+    <div class="status-item">
+      <span>Ranges Engine:</span>
+      <span class="val-gold">4H • 1H • 30M • 15M • 5M</span>
+    </div>
+    <div class="status-item">
+      <span>TradingView Tools:</span>
+      <span class="val-green">Alt+H • Position • Fib</span>
+    </div>
+  </div>
+
+  <div class="btn-group">
+    <a class="btn btn-tv" href="https://www.tradingview.com/chart/" target="_blank">📈 Open TradingView Chart</a>
+    <a class="btn" href="http://localhost:5173" target="_blank">🖥️ Open Web Terminal Cockpit</a>
+  </div>
+
+  <div class="steps-box">
+    <b>Agar Dashboard nazar na aaye:</b><br>
+    1. <code>chrome://extensions/</code> par ja kar extension ko <b>Reload (🔄)</b> karein.<br>
+    2. TradingView page par ja kar <b>F5</b> dabayein.<br>
+    3. Right side par sidebar ya neechay floating quickbar live dikhai dega.
+  </div>
+</body>
+</html>

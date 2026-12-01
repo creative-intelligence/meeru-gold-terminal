@@ -1,0 +1,47 @@
+//@version=5
+indicator("MEERU GOLD - Meiraj SMC Auto Ranges (Body Closes)", overlay=true)
+
+// ==============================================================================
+// MEIRAJ SMC CORE RULE:
+// "Top = a level above which no candle has CLOSED (wicks ignored!)"
+// "Bottom = a level below which no candle has CLOSED (wicks ignored!)"
+// "Check the same top/bottom on 5m, 15m, 30m; when they agree it is the perfect range."
+// ==============================================================================
+
+lookback = input.int(24, "LTF Range Lookback Bars", minval=5, maxval=100)
+htf_bars = input.int(24, "HTF Lookback Bars (1H)", minval=10, maxval=100)
+
+// Candle Body Boundaries (Wicks Strictly Ignored for Range)
+body_high = math.max(open, close)
+body_low = math.min(open, close)
+
+// ⚪ LTF INTRADAY DEALING RANGE (White Lines)
+ltf_range_top = ta.highest(body_high, lookback)
+ltf_range_bottom = ta.lowest(body_low, lookback)
+ltf_range_eq = (ltf_range_top + ltf_range_bottom) / 2
+
+// 🔴 HTF MACRO RANGE (1H / 4H - Red Lines)
+htf_top = request.security(syminfo.tickerid, "60", ta.highest(math.max(open, close), htf_bars))
+htf_bottom = request.security(syminfo.tickerid, "60", ta.lowest(math.min(open, close), htf_bars))
+htf_eq = (htf_top + htf_bottom) / 2
+
+// ==============================================================================
+// PLOTS: RED FOR HTF • WHITE FOR LTF
+// ==============================================================================
+
+// 🔴 HTF Macro Range (Red Lines)
+plot(htf_top, "🔴 HTF Range Top", color=color.red, linewidth=2, trackprice=true)
+plot(htf_eq, "🔴 HTF 50% Equilibrium", color=color.new(color.red, 40), linewidth=1, style=plot.style_dashed)
+plot(htf_bottom, "🔴 HTF Range Bottom", color=color.red, linewidth=2, trackprice=true)
+
+// ⚪ LTF Session Dealing Range (White Lines)
+plot(ltf_range_top, "⚪ LTF Range Top (No Close Above)", color=color.white, linewidth=2, trackprice=true)
+plot(ltf_range_eq, "⚪ LTF 50% Equilibrium", color=color.yellow, linewidth=1, style=plot.style_dotted)
+plot(ltf_range_bottom, "⚪ LTF Range Bottom (No Close Below)", color=color.white, linewidth=2, trackprice=true)
+
+// 💧 Liquidity Sweep Levels (Wicks beyond Body Range)
+ltf_wick_high = ta.highest(high, lookback)
+ltf_wick_low = ta.lowest(low, lookback)
+
+plot(ltf_wick_high > ltf_range_top ? ltf_wick_high : na, "💧 BSL Sweep Wick High", color=color.new(color.maroon, 20), style=plot.style_cross, linewidth=2)
+plot(ltf_wick_low < ltf_range_bottom ? ltf_wick_low : na, "💧 SSL Sweep Wick Low", color=color.new(color.teal, 20), style=plot.style_cross, linewidth=2)
