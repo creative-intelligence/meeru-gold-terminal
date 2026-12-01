@@ -17,3 +17,23 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #f59e0b;
 }
+
+/* Continuous Top Disclaimer Headline Ticker */
+@keyframes disclaimer-ticker {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-disclaimer-ticker {
+  display: flex;
+  width: max-content;
+  animation: disclaimer-ticker 28s linear infinite;
+}
+
+.animate-disclaimer-ticker:hover {
+  animation-play-state: paused;
+}

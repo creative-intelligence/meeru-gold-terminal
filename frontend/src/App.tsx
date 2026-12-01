@@ -193,9 +193,16 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Top-Most Bold Disclaimer Banner (Visible Immediately on All Devices) */}
-      <div className="shrink-0 border-b border-amber-300 dark:border-amber-500/40 bg-amber-100 dark:bg-amber-950/70 px-2.5 sm:px-4 py-1.5 text-center text-[10.5px] sm:text-xs font-bold leading-snug text-amber-950 dark:text-amber-200 z-50">
-        ⚠️ EDUCATIONAL PURPOSES ONLY — NOT FINANCIAL ADVICE. Trade setups are for learning; trading gold carries high risk and you can lose money. Always manage your own risk.
+      {/* Top-Most Continuous Headline Disclaimer Ticker (Desktop & Mobile) */}
+      <div className="shrink-0 w-full overflow-hidden border-b border-amber-300 dark:border-amber-500/40 bg-amber-100 dark:bg-amber-950/80 py-1.5 text-[11px] sm:text-xs font-extrabold tracking-wide text-amber-950 dark:text-amber-200 z-50">
+        <div className="animate-disclaimer-ticker whitespace-nowrap">
+          <span className="px-6">
+            ⚠️ EDUCATIONAL PURPOSES ONLY — NOT FINANCIAL ADVICE • Trade setups are for learning only; trading gold (XAUUSD) carries high risk and you can lose money. Always manage your own risk.
+          </span>
+          <span className="px-6" aria-hidden="true">
+            ⚠️ EDUCATIONAL PURPOSES ONLY — NOT FINANCIAL ADVICE • Trade setups are for learning only; trading gold (XAUUSD) carries high risk and you can lose money. Always manage your own risk.
+          </span>
+        </div>
       </div>
 
       {/* Top Cockpit Header (Responsive Height) */}
@@ -419,7 +426,7 @@ export const App: React.FC = () => {
           </div>
 
           {/* Persistent Footer in Right Column: Autonomous Rule Status & Rulebook Access */}
-          <div className="shrink-0 p-2.5 border-t border-slate-200 dark:border-institutional-800 bg-slate-100 dark:bg-institutional-950 flex items-center justify-between text-xs">
+          <div className="shrink-0 p-2 sm:p-2.5 border-t border-slate-200 dark:border-institutional-800 bg-slate-100 dark:bg-institutional-950 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-500" />
               <span className="font-extrabold text-slate-900 dark:text-white text-xs">

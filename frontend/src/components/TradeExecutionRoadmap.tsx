@@ -44,6 +44,25 @@ export interface DynamicTradeSetup {
   required_confirmation?: string;
   rule_checks?: RuleCheckItem[];
   confluences?: string[];
+  grade?: string | null;
+  grade_notes?: string[];
+  trade_style?: string;
+  blockers?: string[];
+  session?: { name: string; in_kill_zone: boolean; best_window: boolean };
+  discipline?: {
+    allowed: boolean;
+    reasons: string[];
+    trades_today: number;
+    wins_today: number;
+    losses_today: number;
+    consecutive_losses: number;
+    daily_pnl_usd: number;
+    completed_trades_total: number;
+    beginner_mode: boolean;
+    max_lot: number;
+    cooldown_until: string | null;
+    limits: { max_trades: number; max_wins: number; max_losses: number; cooldown_after_loss_min: number };
+  };
   mtf_bias?: {
     h4?: { bias: string; tag?: string; reason: string };
     h1?: { bias: string; tag?: string; reason: string };
@@ -133,7 +152,7 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
       <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-mono">
         <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-bold">
           <Activity className="w-3 h-3 animate-pulse" />
-          <span>{engineSource === 'BROWSER_AUTONOMOUS_LIVE' ? 'STANDALONE BROWSER AI (LIVE 3.5s)' : 'AUTONOMOUS ENGINE (LIVE 3.5s)'}</span>
+          <span>{engineSource === 'BROWSER_AUTONOMOUS_LIVE' ? 'BROWSER FALLBACK (server offline)' : 'SERVER LIVE • shared setups'}</span>
         </div>
         <span className="text-slate-600 dark:text-slate-300 font-semibold">
           {lastScanTime || 'Live Synced'}
@@ -212,7 +231,7 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
       </div>
 
       {/* Real-Time 5-Timeframe Market Bias & MSS Strip (4H, 1H, 30M, 15M, 5M) */}
-      <div className="grid grid-cols-5 gap-1 font-mono text-center">
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 font-mono text-center">
         {biasItems.map((item) => {
           const b = item.data?.bias || 'WAIT';
           const tag = item.data?.tag || b;
@@ -351,7 +370,7 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
               <span className="text-[10px] font-sans font-bold text-amber-700 dark:text-amber-400 uppercase">
                 📍 Entry ({setup.direction})
               </span>
-              <span className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
+              <span className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
                 {setup.entry.toFixed(2)}
               </span>
               <span className="text-[10px] text-slate-500 dark:text-slate-400 font-sans">
@@ -363,7 +382,7 @@ export const TradeExecutionRoadmap: React.FC<RoadmapProps> = ({
               <span className="text-[10px] font-sans font-bold text-rose-700 dark:text-rose-400 uppercase">
                 🛑 Stop Loss (SL)
               </span>
-              <span className="text-base font-extrabold text-rose-600 dark:text-rose-400 mt-0.5">
+              <span className="text-sm sm:text-base font-extrabold text-rose-600 dark:text-rose-400 mt-0.5">
                 {setup.stop_loss.toFixed(2)}
               </span>
               <span className="text-[10px] text-rose-600 dark:text-rose-400 font-sans">
