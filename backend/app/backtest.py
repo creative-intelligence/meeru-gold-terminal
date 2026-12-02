@@ -83,7 +83,7 @@ def step_trade(t: SimTrade, high: float, low: float) -> Optional[Dict[str, Any]]
     peak = _pips(t.direction, t.entry, favorable)
     t.peak_pips = max(t.peak_pips, peak)
     if not t.be_locked and t.peak_pips >= 35.0:
-        guard_sl = round(t.entry + 3.5 if sell else t.entry - 3.5, 2)
+        guard_sl = round(t.entry + 5.0 if sell else t.entry - 5.0, 2)
         if (sell and guard_sl < t.sl) or ((not sell) and guard_sl > t.sl):
             t.sl = guard_sl
     if not t.be_locked and peak >= settings.BREAK_EVEN_PIPS:

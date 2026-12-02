@@ -34,7 +34,7 @@ class Settings(BaseModel):
     SL_ATR_MIN: float = float(os.getenv("SL_ATR_MIN", "0"))   # minimum stop distance as a multiple of 15m ATR (0 = off)
     REQUIRE_FACTORS: str = os.getenv("REQUIRE_FACTORS", "")     # comma list of confluence factors that must be present
     DISABLED_MODES: str = os.getenv("DISABLED_MODES", "")       # comma list of trade_mode tags to skip
-    CONFIRM_15M: bool = os.getenv("CONFIRM_15M", "0") in ("1", "true", "yes")   # Meraj safest entry: the last closed 15m candle must also confirm
+    CONFIRM_15M: bool = os.getenv("CONFIRM_15M", "1") in ("1", "true", "yes")   # Meraj safest entry: the last closed 15m candle must also confirm
     RANGE_V2: bool = os.getenv("RANGE_V2", "1") in ("1", "true", "yes")   # literal Meraj range-trading entries (meraj_range.py)
     RANGE_WIDE: bool = os.getenv("RANGE_WIDE", "0") in ("1", "true", "yes")       # range drawn slightly wider (30m/1H close tolerance 25%)
     RANGE_INTERNAL: bool = os.getenv("RANGE_INTERNAL", "1") in ("1", "true", "yes")   # also trade small internal 5m/15m ranges

@@ -166,9 +166,9 @@ class TradeManager:
         if trade.floating_pips > trade.peak_pips_profit:
             trade.peak_pips_profit = trade.floating_pips
 
-        # Active Risk-Cut at +35p: never let a +35p winner turn into a -100p+ full loss
+        # Active Risk-Cut at +35p: tighten SL to -50p (prevents -120p losses without clipping normal -35p pullbacks)
         if not trade.is_be_locked and trade.peak_pips_profit >= 35.0:
-            guard_sl = round(trade.entry_price + 3.5 if trade.direction == "SELL" else trade.entry_price - 3.5, 2)
+            guard_sl = round(trade.entry_price + 5.0 if trade.direction == "SELL" else trade.entry_price - 5.0, 2)
             better = guard_sl < trade.sl_price if trade.direction == "SELL" else guard_sl > trade.sl_price
             if better:
                 trade.sl_price = guard_sl
