@@ -347,7 +347,7 @@ class MeirajStrategyEngine:
                         waiting_reason = f"Price at {nearby_buy_poi.label if nearby_buy_poi else 'demand edge'}: waiting for SSL sweep + closed 5M bullish confirmation."
 
         # ---------------- grade, RR, time filters ----------------
-        grade, grade_notes = rules.grade_poi(cand["poi"] if cand else poi, ranges.key_points, direction)
+        grade, grade_notes = rules.grade_poi(cand["poi"] if cand else poi, ranges.key_points, direction, htf_aligned=htf_aligned)
         risk_pips = round(abs(entry - sl) * 10, 1)
         tp1_pips = round(abs(entry - tp1) * 10, 1)
         tp2_pips = round(abs(entry - tp2) * 10, 1)
