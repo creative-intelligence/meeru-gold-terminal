@@ -49,8 +49,8 @@ export const MeirajRulebookModal: React.FC<ModalProps> = ({ isOpen, onClose }) =
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">4H MSS is authentic. 1H CHoCH attempts are flagged as retail traps. Counter-trend trades blocked.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750">
-                <b className="text-gold-600 dark:text-gold-400">Gate 3: Anti-Mid-Range Extreme</b>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Sells only in Premium (top 30%), Buys only in Discount (bottom 30%). Middle 40% chop is rejected.</p>
+                <b className="text-gold-600 dark:text-gold-400">Gate 3: Edge-to-Edge &amp; 5M Internal Range</b>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Sells at Range Top / Premium, Buys at Range Bottom / Discount (no mid-range chop). When no full 15M/30M/1H range exists, mark the <b>5M Internal Range</b> inside current price action and trade edge-to-edge.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750">
                 <b className="text-gold-600 dark:text-gold-400">Gate 4: Liquidity Sweep</b>
@@ -65,8 +65,8 @@ export const MeirajRulebookModal: React.FC<ModalProps> = ({ isOpen, onClose }) =
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Closed 5m candle. 50%+ wick = Sweep Reversal. 70%+ full body = Displacement Breakout.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750 sm:col-span-2">
-                <b className="text-gold-600 dark:text-gold-400">Gate 7: Sizing & +30 Pip Iron Break-Even Lock</b>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Fixed 0.01 micro lot (or 0.005 on reload/orange). Mandatory SL to BE at +30 pips gain. Bank 50% at TP1.</p>
+                <b className="text-gold-600 dark:text-gold-400">Gate 7: Sizing & +50 Pip Iron Break-Even Lock</b>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Fixed 0.01 micro lot (or 0.005 on reload/orange). Mandatory SL to BE at +50 pips gain. Bank 50% at TP1.</p>
               </div>
             </div>
           </div>
@@ -74,10 +74,10 @@ export const MeirajRulebookModal: React.FC<ModalProps> = ({ isOpen, onClose }) =
           <div className="p-4 rounded-xl bg-slate-50 dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750 flex flex-col gap-1.5">
             <div className="flex items-center gap-2 text-gold-600 dark:text-gold-400 font-bold uppercase">
               <ShieldAlert className="w-4 h-4" />
-              <span>Rule 1: Economic News Firewall (Red-Folder Shield)</span>
+              <span>Rule 1: Economic News Firewall &amp; Post-News Protocol</span>
             </div>
             <p className="text-slate-600 dark:text-slate-400">
-              High-impact USD and Gold news (CPI, NFP, FOMC, Fed Chair speeches) cause massive spread expansions and erratic slippage. Trading is strictly locked 30 minutes before and 15 minutes after high-impact news releases. Zero exceptions!
+              Always check Forex Factory first. Never enter 15–30 min before or during Red/Orange USD news (CPI, NFP, FOMC, ISM, JOLTS). If already in a trade in profit before news, book 20–30% and move SL to Break-Even. To trade news: wait for the release, let the news spike sweep Equal Highs/Lows into a 4H/1H OB or S/R, and enter only after a closed 5m confirmation candle aligned with HTF bias.
             </p>
           </div>
 
@@ -129,10 +129,10 @@ export const MeirajRulebookModal: React.FC<ModalProps> = ({ isOpen, onClose }) =
           <div className="p-4 rounded-xl bg-slate-50 dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750 flex flex-col gap-1.5">
             <div className="flex items-center gap-2 text-gold-600 dark:text-gold-400 font-bold uppercase">
               <CheckCircle className="w-4 h-4 text-emerald-500" />
-              <span>Rule 6: The +30 Pip Iron Break-Even Lock</span>
+              <span>Rule 6: The +50 Pip Iron Break-Even Lock</span>
             </div>
             <p className="text-slate-600 dark:text-slate-400">
-              The instant any scalp reaches +30 to +35 pips in profit, the Stop Loss MUST be shifted to Break-Even with zero delay. Never let a +35 pip winner turn into a loss! At TP1, bank 50% partial cash and let the runner aim for TP2.
+              The instant any trade reaches +50 pips in profit, the Stop Loss MUST be shifted to Break-Even with zero delay. Never let a +50 pip winner turn into a loss! At TP1, bank 50% partial cash and let the runner aim for TP2.
             </p>
           </div>
 
