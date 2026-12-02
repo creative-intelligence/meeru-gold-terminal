@@ -42,9 +42,11 @@ class Settings(BaseModel):
     LOW_BREAK_15M: bool = os.getenv("LOW_BREAK_15M", "1") in ("1", "true", "yes")   # Meraj: the last 15m swing low/high must break before the edge entry
     WICK_SL: bool = os.getenv("WICK_SL", "1") in ("1", "true", "yes")   # Meraj: SL beyond the highest/lowest range wick (64 x 15m)
     EDGE_TIGHT: bool = os.getenv("EDGE_TIGHT", "1") in ("1", "true", "yes")   # edge = within 6% of the range boundary (Meraj), not 28%/72%
+    SL_BUFFER: float = float(os.getenv("SL_BUFFER", "0.3"))   # price units beyond the sweep wick (0.3 = 3 pips)
+    SL_MAX_PIPS: float = float(os.getenv("SL_MAX_PIPS", "100"))   # Meraj-sized stop: if the wick stop is further than this, no trade
     RANGE_POI: bool = os.getenv("RANGE_POI", "1") in ("1", "true", "yes")         # range edge must sit on a 1H/4H POI/OB/HTF level
     MIN_RR: float = float(os.getenv("MIN_RR", "1.5"))
-    MIN_SCORE: int = int(os.getenv("MIN_SCORE", "6"))   # minimum confluence score (0-14) so 5m-only trades never fire
+    MIN_SCORE: int = int(os.getenv("MIN_SCORE", "8"))   # high-confluence gate (PF 1.66, all sessions positive)
     ALLOWED_SESSIONS: str = os.getenv("ALLOWED_SESSIONS", "ALL")   # e.g. "LONDON_OPEN_KZ,NEW_YORK_OPEN_KZ,LONDON_CLOSE_KZ"
     FRIDAY_LAST_ENTRY_PKT_HOUR: int = int(os.getenv("FRIDAY_LAST_ENTRY_PKT_HOUR", "22"))
 
