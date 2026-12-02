@@ -38,13 +38,13 @@ class Settings(BaseModel):
     RANGE_V2: bool = os.getenv("RANGE_V2", "1") in ("1", "true", "yes")   # literal Meraj range-trading entries (meraj_range.py)
     RANGE_WIDE: bool = os.getenv("RANGE_WIDE", "0") in ("1", "true", "yes")       # range drawn slightly wider (30m/1H close tolerance 25%)
     RANGE_INTERNAL: bool = os.getenv("RANGE_INTERNAL", "1") in ("1", "true", "yes")   # also trade small internal 5m/15m ranges
-    WICK_LEVELS: bool = os.getenv("WICK_LEVELS", "0") in ("1", "true", "yes")   # prior 1H wick highs/lows used as reaction levels
+    WICK_LEVELS: bool = os.getenv("WICK_LEVELS", "1") in ("1", "true", "yes")   # prior 1H wick highs/lows used as reaction levels
     LOW_BREAK_15M: bool = os.getenv("LOW_BREAK_15M", "1") in ("1", "true", "yes")   # Meraj: the last 15m swing low/high must break before the edge entry
     WICK_SL: bool = os.getenv("WICK_SL", "1") in ("1", "true", "yes")   # Meraj: SL beyond the highest/lowest range wick (64 x 15m)
     EDGE_TIGHT: bool = os.getenv("EDGE_TIGHT", "1") in ("1", "true", "yes")   # edge = within 6% of the range boundary (Meraj), not 28%/72%
-    RANGE_POI: bool = os.getenv("RANGE_POI", "0") in ("1", "true", "yes")         # range edge must sit on a 1H/4H POI/OB/HTF level
+    RANGE_POI: bool = os.getenv("RANGE_POI", "1") in ("1", "true", "yes")         # range edge must sit on a 1H/4H POI/OB/HTF level
     MIN_RR: float = float(os.getenv("MIN_RR", "1.5"))
-    MIN_SCORE: int = int(os.getenv("MIN_SCORE", "0"))   # minimum confluence score (0-14); 0 = no filter
+    MIN_SCORE: int = int(os.getenv("MIN_SCORE", "6"))   # minimum confluence score (0-14) so 5m-only trades never fire
     ALLOWED_SESSIONS: str = os.getenv("ALLOWED_SESSIONS", "ALL")   # e.g. "LONDON_OPEN_KZ,NEW_YORK_OPEN_KZ,LONDON_CLOSE_KZ"
     FRIDAY_LAST_ENTRY_PKT_HOUR: int = int(os.getenv("FRIDAY_LAST_ENTRY_PKT_HOUR", "22"))
 
