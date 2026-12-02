@@ -208,22 +208,34 @@ class MeirajStrategyEngine:
                 + [ranges.htf_range.range_top, ranges.htf_range.range_bottom, ranges.htf_range.wick_high_bsl, ranges.htf_range.wick_low_ssl]
             )
             v2 = meraj_range.evaluate(direction, c15_all[:-1], c30_all[:-1], c1h_all[:-1], candles_5m, lv, live_px, poi_levels=poi_lv)
+            # Meraj: one broken range = at most 1 scalp + 1 half-size re-entry. Count trades already taken on the same range.
+            if v2["cand"] and v2["cand"].get("mode") == "RANGE_BREAK_RETEST":
+                import re as _re
+                _m = _re.search(r"Broken range (?:top|bottom) [\d.]+", v2["cand"].get("tag", ""))
+                if _m:
+                    _key = _m.group(0)
+                    _names = [str(t.get("setup_name", "")) for t in (hist or [])]
+                    _act = trade_manager.active_trades or []
+                    _act = list(_act.values()) if isinstance(_act, dict) else list(_act)
+                    _names += [str(getattr(t, "setup_name", "") or (t.get("setup_name", "") if isinstance(t, dict) else "")) for t in _act]
+                    if sum(1 for n in _names if _key in n) >= 2:
+                        v2 = {"cand": None, "why": f"{_key}: already traded twice (scalp + half re-entry) - Meraj: no third entry on the same range."}
             if v2["cand"]:
                 cand = dict(v2["cand"])
                 cand["poi"] = nearby_sell_poi if direction == "SELL" else nearby_buy_poi
                 raw_sl = float(cand["sl"])
-                # Never place an oversized SL (> 150 pips / 15.0 pts): use sweep/retest swing SL capped at 15.0 pts
+                # Never place an oversized SL (> 150 pips) or micro spread-bait SL (< 35 pips)
                 if direction == "SELL":
-                    sl = round(min(raw_sl, max(recent_5m_high + 2.5, entry + 4.5), entry + 15.0), 2)
+                    sl = round(max(min(raw_sl, max(recent_5m_high + 2.5, entry + 4.5), entry + 15.0), entry + 3.5), 2)
                 else:
-                    sl = round(max(raw_sl, min(recent_5m_low - 2.5, entry - 4.5), entry - 15.0), 2)
+                    sl = round(min(max(raw_sl, min(recent_5m_low - 2.5, entry - 4.5), entry - 15.0), entry - 3.5), 2)
                 tp2 = round(cand["tp2"], 2)
                 dist = abs(entry - tp2)
                 tp1 = round(entry - min(max(dist * 0.45, 5.0), 10.0, dist), 2) if direction == "SELL" else round(entry + min(max(dist * 0.45, 5.0), 10.0, dist), 2)
                 be_trigger = round(entry - 5.0, 2) if direction == "SELL" else round(entry + 5.0, 2)
                 risk_pts = (sl - entry) if direction == "SELL" else (entry - sl)
                 reward_pts = (entry - tp2) if direction == "SELL" else (tp2 - entry)
-                geometry_ok = reward_pts >= 4.0 and 0.5 < risk_pts <= 15.0 and reward_pts >= risk_pts * 1.2
+                geometry_ok = reward_pts >= 4.0 and 3.5 <= risk_pts <= 15.0 and reward_pts >= risk_pts * 1.2
             else:
                 # No confirmed setup: show an INDICATIVE plan from the range (wick-based SL beyond the range, TP at the opposite edge),
                 # never a fixed-pip placeholder. geometry_ok stays False, so nothing is traded from these numbers.
@@ -374,6 +386,8 @@ class MeirajStrategyEngine:
                 soft_reject = f"SESSION_NOT_ALLOWED: {session['name']} is not in the allowed sessions"
             elif not session["in_kill_zone"] and grade != "A_PLUS":
                 soft_reject = "OFF_KILL_ZONE: outside London/NY kill zones only A+ setups are allowed"
+            elif session["name"] == "ASIAN_KZ" and grade == "B":
+                soft_reject = "ASIAN_CHOP_FILTER: Grade B setups skipped in low-volume Asian session (only A / A+ allowed)"
             elif rr < settings.MIN_RR:
                 soft_reject = f"POOR_RR: reward/risk {rr} is below {settings.MIN_RR}"
             elif not geometry_ok:
