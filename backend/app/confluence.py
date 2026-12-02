@@ -40,8 +40,14 @@ def score_setup(direction: str, entry: float, ctx: Dict[str, Any]) -> Tuple[int,
     add("ltf_structure", int(_bias_ok(ctx["m30_bias"], direction)) + int(_bias_ok(ctx["m15_bias"], direction)),
         "30m/15m structure agrees with HTF bias")
 
-    # 2. POI quality (Meraj: A+ = 4H order block)
-    grade_pts = {"A_PLUS": 3, "A": 2}.get(ctx["grade"], 0)
+    # 2. POI quality (Meraj: +3 ONLY for 4H Order Block / 4H FVG+OB; +2 for 1H OB/FVG or 4H S/R)
+    notes_txt = " ".join(ctx.get("grade_notes", []))
+    if ctx["grade"] == "A_PLUS" and "4H" in notes_txt:
+        grade_pts = 3
+    elif ctx["grade"] in ("A_PLUS", "A"):
+        grade_pts = 2
+    else:
+        grade_pts = 0
     add("poi_quality", grade_pts, f"POI grade {str(ctx['grade']).replace('_', '+')}")
 
     # 3. OB + FVG overlap
