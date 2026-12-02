@@ -47,7 +47,7 @@ class Settings(BaseModel):
     RANGE_POI: bool = os.getenv("RANGE_POI", "1") in ("1", "true", "yes")         # range edge must sit on a 1H/4H POI/OB/HTF level
     MIN_RR: float = float(os.getenv("MIN_RR", "1.5"))
     MIN_SCORE: int = int(os.getenv("MIN_SCORE", "8"))   # high-confluence gate (PF 1.66, all sessions positive)
-    ALLOWED_SESSIONS: str = os.getenv("ALLOWED_SESSIONS", "NEW_YORK_OPEN_KZ,LONDON_CLOSE_KZ")   # 5 PM - 10 PM PKT only
+    ALLOWED_SESSIONS: str = os.getenv("ALLOWED_SESSIONS", "ALL")   # 24/5 real-time sessions (Asian Grade B filtered, Off-KZ 4H A+ only)
     FRIDAY_LAST_ENTRY_PKT_HOUR: int = int(os.getenv("FRIDAY_LAST_ENTRY_PKT_HOUR", "22"))
 
     # Security / access (empty = open, e.g. local development)
