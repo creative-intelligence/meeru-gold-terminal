@@ -3,14 +3,18 @@ from pydantic import BaseModel
 import os
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 from .confirmation_engine import confirmation_engine, CandleData
+from .config import settings
 
 logger = logging.getLogger(__name__)
 
-JOURNAL_FILE = os.path.join(os.path.dirname(__file__), "trades_journal_50.json")
-MD_JOURNAL_FILE = r"C:\Users\Usama\.gemini\antigravity\brain\afc87bff-786f-4ebc-a3bc-99d8241e07a7\Meiraj_50_Trades_Institutional_Journal.md"
+# Data dir is configurable (set DATA_DIR to a persistent volume in the cloud). Never write outside the project.
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.dirname(__file__)
+JOURNAL_FILE = os.path.join(DATA_DIR, "trades_journal_50.json")
+MD_JOURNAL_FILE = os.path.join(DATA_DIR, "Meiraj_50_Trades_Institutional_Journal.md")
+PKT_TZ = timezone(timedelta(hours=5))
 
 
 class ActiveTrade(BaseModel):
@@ -42,7 +46,7 @@ class TradeManager:
     Meiraj Active Trade & 50-Trade Milestone Tracker.
     Strictly Enforces:
     1. Zero 5M candle gambling (Edge-to-Edge + Sweep + Closed 5m Confirmation + Cooldown).
-    2. The +30 Pip Mandatory Iron Break-Even Lock.
+    2. The +50 Pip Mandatory Iron Break-Even Lock.
     3. TP1 50% partial cash profit banking.
     4. TP2 runner trail to Point B / Range Bottom.
     5. Persistent 50-Trade Journal stored in JSON (both active & completed).
@@ -77,10 +81,12 @@ class TradeManager:
                 "last_scan_status": self.last_scan_status,
                 "active_trade": self.active_trades[0].dict() if self.active_trades else None,
                 "completed_trades": self.trade_history,
-                "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S PKT")
+                "last_updated": datetime.now(PKT_TZ).strftime("%Y-%m-%d %H:%M:%S PKT")
             }
-            with open(JOURNAL_FILE, "w", encoding="utf-8") as f:
+            tmp = JOURNAL_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
+            os.replace(tmp, JOURNAL_FILE)   # atomic: a crash can never leave a half-written journal
             self.export_markdown_journal()
         except Exception as e:
             logger.error(f"Failed to save trades journal: {e}")
@@ -97,8 +103,8 @@ class TradeManager:
 
             lines = [
                 "# 🏆 Meiraj SMC 50-Trade Autonomous Journal (Live OANDA:XAUUSD)",
-                f"**Last Updated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S PKT')}  ",
-                "**Rules:** Strict Meiraj SMC • 4H Bias Locked • Edge-to-Edge Only (No Mid-Range / No 5M Gambling) • +30p Mandatory BE Lock • TP1 50% Partial  ",
+                f"**Last Updated:** {datetime.now(PKT_TZ).strftime('%Y-%m-%d %H:%M:%S PKT')}  ",
+                "**Rules:** Strict Meiraj SMC • 4H Bias Locked • Edge-to-Edge Only (No Mid-Range / No 5M Gambling) • +50p Mandatory BE Lock • TP1 50% Partial  ",
                 "",
                 "## 📊 Overall Progress (0 to 50)",
                 "",
@@ -113,7 +119,7 @@ class TradeManager:
                 lines.extend([
                     f"## 🟡 Currently Running: Trade #{at.trade_number} ({at.direction} @ {at.entry_price:.2f})",
                     f"- **Status:** `{at.status}` | **Live Price:** `{at.current_price:.2f}` | **Floating:** `{at.floating_pips:+.1f} pips` (`${at.floating_pnl_usd:+.2f}`)",
-                    f"- **Original SL:** `{at.original_sl:.2f}` | **Current SL:** `{at.sl_price:.2f}` ({'🔒 BE LOCKED' if at.is_be_locked else 'Watching +30p BE @ ' + str(at.be_trigger_price)})",
+                    f"- **Original SL:** `{at.original_sl:.2f}` | **Current SL:** `{at.sl_price:.2f}` ({'🔒 BE LOCKED' if at.is_be_locked else 'Watching +50p BE @ ' + str(at.be_trigger_price)})",
                     f"- **TP1 (50% Bank):** `{at.tp1_price:.2f}` ({'✅ HIT' if at.is_tp1_hit else 'Pending'}) | **TP2 (Final Target):** `{at.tp2_price:.2f}`",
                     f"- **Opened:** `{at.entry_time}`",
                     "",
@@ -159,19 +165,32 @@ class TradeManager:
         if trade.floating_pips > trade.peak_pips_profit:
             trade.peak_pips_profit = trade.floating_pips
 
-        # +30 Pip Iron Break-Even Lock
-        if not trade.is_be_locked and trade.floating_pips >= 30.0:
+        # Meraj: at +50 pips move SL to entry (break-even lock)
+        if not trade.is_be_locked and trade.floating_pips >= settings.BREAK_EVEN_PIPS:
             trade.sl_price = trade.entry_price
             trade.is_be_locked = True
             trade.status = "RUNNING_RISK_FREE"
 
-        # Check TP1 Hit (50% Partial Bank)
+        # Check TP1 Hit (50% Partial Bank + lock +25 pips)
         if not trade.is_tp1_hit:
             if (trade.direction == "SELL" and current_price <= trade.tp1_price) or \
                (trade.direction == "BUY" and current_price >= trade.tp1_price):
                 trade.is_tp1_hit = True
                 trade.is_be_locked = True
-                trade.sl_price = trade.entry_price
+                lock_tp1 = round(trade.entry_price - 2.5 if trade.direction == "SELL" else trade.entry_price + 2.5, 2)
+                better = lock_tp1 < trade.sl_price if trade.direction == "SELL" else lock_tp1 > trade.sl_price
+                if better:
+                    trade.sl_price = lock_tp1
+
+        # Active Risk Trail: after TP1, lock +25 pips for every extra +25p of move; SL only ever improves
+        if trade.is_tp1_hit:
+            steps = int(max(trade.peak_pips_profit - 50.0, 0.0) // 25)
+            if steps >= 1:
+                lock = 2.5 + steps * 2.5
+                new_sl = round(trade.entry_price - lock if trade.direction == "SELL" else trade.entry_price + lock, 2)
+                better = new_sl < trade.sl_price if trade.direction == "SELL" else new_sl > trade.sl_price
+                if better:
+                    trade.sl_price = new_sl
 
         # Check TP2 Hit (Final Target)
         if (trade.direction == "SELL" and current_price <= trade.tp2_price) or \
@@ -193,6 +212,16 @@ class TradeManager:
 
         self.save_journal()
         return trade
+
+    def reduce_risk_for_news(self, trade: ActiveTrade) -> bool:
+        """Meraj: if already in a trade when red/orange news approaches, de-risk - SL to entry if in profit."""
+        if trade.is_be_locked or trade.floating_pips <= 0:
+            return False
+        trade.sl_price = trade.entry_price
+        trade.is_be_locked = True
+        trade.status = "RUNNING_RISK_FREE"
+        self.save_journal()
+        return True
 
     def archive_closed_trade(self, trade: ActiveTrade, outcome: str, exit_price: float):
         if trade.direction == "SELL":
@@ -226,7 +255,7 @@ class TradeManager:
             "final_pips": exact_pips,
             "pnl_usd": exact_pnl,
             "entry_time": trade.entry_time,
-            "exit_time": datetime.now().strftime("%Y-%m-%d %H:%M PKT")
+            "exit_time": datetime.now(PKT_TZ).strftime("%Y-%m-%d %H:%M PKT")
         }
         self.trade_history.append(record)
         if trade in self.active_trades:
@@ -240,7 +269,7 @@ class TradeManager:
 
         setup = eval_result.get("setup", {})
         candles_5m = eval_result.get("candles_5m", [])
-        candle_ts = int(candles_5m[-2].get("time_ms", 0)) if len(candles_5m) >= 2 else int(datetime.now().timestamp() * 1000)
+        candle_ts = int(candles_5m[-2].get("time_ms", 0)) if len(candles_5m) >= 2 else int(datetime.now(PKT_TZ).timestamp() * 1000)
 
         if not setup.get("has_trade"):
             self.last_scan_status = setup.get("status", "NO_TRADE_WAITING")
@@ -275,12 +304,13 @@ class TradeManager:
             peak_pips_profit=0.0,
             status="RUNNING_ACTIVE",
             confluences=setup.get("confluences", []),
-            entry_time=datetime.now().strftime("%Y-%m-%d %H:%M PKT")
+            entry_time=datetime.now(PKT_TZ).strftime("%Y-%m-%d %H:%M PKT")
         )
         self.active_trades.append(new_trade)
         self.last_trade_candle_ts = candle_ts
         self.last_scan_status = f"TRADE_#{next_num}_ACTIVE"
         self.save_journal()
+        return new_trade
 
     def scan_and_open_next_trade(
         self,
@@ -379,7 +409,7 @@ class TradeManager:
                     f"5M Closed Confirmation: {c_eval.candle_type}",
                     "Forex Factory News Clear"
                 ],
-                entry_time=datetime.now().strftime("%Y-%m-%d %H:%M PKT")
+                entry_time=datetime.now(PKT_TZ).strftime("%Y-%m-%d %H:%M PKT")
             )
             self.active_trades.append(new_trade)
             self.last_trade_candle_ts = candle_ts
@@ -426,7 +456,7 @@ class TradeManager:
                     f"5M Closed Confirmation: {c_eval.candle_type}",
                     "Forex Factory News Clear"
                 ],
-                entry_time=datetime.now().strftime("%Y-%m-%d %H:%M PKT")
+                entry_time=datetime.now(PKT_TZ).strftime("%Y-%m-%d %H:%M PKT")
             )
             self.active_trades.append(new_trade)
             self.last_trade_candle_ts = candle_ts

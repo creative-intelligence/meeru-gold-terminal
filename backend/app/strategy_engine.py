@@ -211,12 +211,19 @@ class MeirajStrategyEngine:
             if v2["cand"]:
                 cand = dict(v2["cand"])
                 cand["poi"] = nearby_sell_poi if direction == "SELL" else nearby_buy_poi
-                sl = round(cand["sl"], 2)
+                raw_sl = float(cand["sl"])
+                # Never place an oversized SL (> 150 pips / 15.0 pts): use sweep/retest swing SL capped at 15.0 pts
+                if direction == "SELL":
+                    sl = round(min(raw_sl, max(recent_5m_high + 2.5, entry + 4.5), entry + 15.0), 2)
+                else:
+                    sl = round(max(raw_sl, min(recent_5m_low - 2.5, entry - 4.5), entry - 15.0), 2)
                 tp2 = round(cand["tp2"], 2)
                 dist = abs(entry - tp2)
                 tp1 = round(entry - min(max(dist * 0.45, 5.0), 10.0, dist), 2) if direction == "SELL" else round(entry + min(max(dist * 0.45, 5.0), 10.0, dist), 2)
                 be_trigger = round(entry - 5.0, 2) if direction == "SELL" else round(entry + 5.0, 2)
-                geometry_ok = ((entry - tp2) if direction == "SELL" else (tp2 - entry)) >= 4.0 and ((sl - entry) if direction == "SELL" else (entry - sl)) > 0.5
+                risk_pts = (sl - entry) if direction == "SELL" else (entry - sl)
+                reward_pts = (entry - tp2) if direction == "SELL" else (tp2 - entry)
+                geometry_ok = reward_pts >= 4.0 and 0.5 < risk_pts <= 15.0 and reward_pts >= risk_pts * 1.2
             else:
                 # No confirmed setup: show an INDICATIVE plan from the range (wick-based SL beyond the range, TP at the opposite edge),
                 # never a fixed-pip placeholder. geometry_ok stays False, so nothing is traded from these numbers.
