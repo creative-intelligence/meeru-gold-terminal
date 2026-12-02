@@ -224,18 +224,23 @@ class MeirajStrategyEngine:
                 cand = dict(v2["cand"])
                 cand["poi"] = nearby_sell_poi if direction == "SELL" else nearby_buy_poi
                 raw_sl = float(cand["sl"])
-                # Never place an oversized SL (> 150 pips) or micro spread-bait SL (< 35 pips)
+                # Meraj: SL stays beyond the sweep wick. Never move it INSIDE the wick (that is what the old clamp did).
+                # If the wick stop is further than SL_MAX_PIPS the setup is not Meraj-sized -> no trade.
+                # Only a too-tight wick stop (< 35 pips, spread-bait) is widened to the minimum.
                 if direction == "SELL":
-                    sl = round(max(min(raw_sl, max(recent_5m_high + 2.5, entry + 4.5), entry + 15.0), entry + 3.5), 2)
+                    sl = round(max(raw_sl, entry + 3.5), 2)
                 else:
-                    sl = round(min(max(raw_sl, min(recent_5m_low - 2.5, entry - 4.5), entry - 15.0), entry - 3.5), 2)
+                    sl = round(min(raw_sl, entry - 3.5), 2)
+                sl_too_far = abs(sl - entry) * 10 > settings.SL_MAX_PIPS
                 tp2 = round(cand["tp2"], 2)
                 dist = abs(entry - tp2)
                 tp1 = round(entry - min(max(dist * 0.45, 5.0), 10.0, dist), 2) if direction == "SELL" else round(entry + min(max(dist * 0.45, 5.0), 10.0, dist), 2)
                 be_trigger = round(entry - 5.0, 2) if direction == "SELL" else round(entry + 5.0, 2)
                 risk_pts = (sl - entry) if direction == "SELL" else (entry - sl)
                 reward_pts = (entry - tp2) if direction == "SELL" else (tp2 - entry)
-                geometry_ok = reward_pts >= 4.0 and 3.5 <= risk_pts <= 15.0 and reward_pts >= risk_pts * 1.2
+                geometry_ok = reward_pts >= 4.0 and 3.5 <= risk_pts <= 15.0 and reward_pts >= risk_pts * 1.2 and not sl_too_far
+                if sl_too_far:
+                    waiting_reason = f"Sweep-wick stop {abs(sl - entry) * 10:.0f} pips away (> {settings.SL_MAX_PIPS:.0f}): not a Meraj-sized trade, no entry."
             else:
                 # No confirmed setup: show an INDICATIVE plan from the range (wick-based SL beyond the range, TP at the opposite edge),
                 # never a fixed-pip placeholder. geometry_ok stays False, so nothing is traded from these numbers.
@@ -392,6 +397,15 @@ class MeirajStrategyEngine:
                 soft_reject = f"POOR_RR: reward/risk {rr} is below {settings.MIN_RR}"
             elif not geometry_ok:
                 soft_reject = "NO_ROOM: next structure is too close to entry"
+            else:
+                # News / Sharp Displacement Guard: skip abnormal news-like volatility spikes on 5M/15M
+                closed5 = candles_5m[:-1]
+                rngs = [c["high"] - c["low"] for c in closed5[-21:-1]] or [0.0]
+                avg_rng = sum(rngs) / max(len(rngs), 1)
+                max_recent_5m = max((c["high"] - c["low"] for c in closed5[-4:]), default=0.0)
+                last_15m_rng = (closed_15m[-1]["high"] - closed_15m[-1]["low"]) if closed_15m else 0.0
+                if max_recent_5m > 2.6 * max(avg_rng, 0.5) or (atr15 > 0 and last_15m_rng > 2.4 * atr15):
+                    soft_reject = "SHARP_DISPLACEMENT_GUARD: possible news / extreme spike — waiting for normal market structure"
 
         has_trade = bool(cand) and not blockers and not soft_reject
         confluences: List[str] = []
