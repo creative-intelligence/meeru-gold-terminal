@@ -51,6 +51,7 @@ class SimTrade:
     original_sl: float = 0.0
     be_locked: bool = False
     tp1_hit: bool = False
+    half_booked_pips: float = 0.0
     peak_pips: float = 0.0
 
     def __post_init__(self) -> None:
@@ -83,8 +84,13 @@ def step_trade(t: SimTrade, high: float, low: float) -> Optional[Dict[str, Any]]
     t.peak_pips = max(t.peak_pips, peak)
     if not t.be_locked and peak >= settings.BREAK_EVEN_PIPS:
         t.sl, t.be_locked = t.entry, True
-    if not t.tp1_hit and ((sell and favorable <= t.tp1) or ((not sell) and favorable >= t.tp1)):
+        # Meraj rule: at +50p BE milestone, book 50% scalp profit immediately
+        if not t.tp1_hit:
+            t.tp1_hit = True
+            t.half_booked_pips = max(t.half_booked_pips, settings.BREAK_EVEN_PIPS)
+    if ((sell and favorable <= t.tp1) or ((not sell) and favorable >= t.tp1)):
         t.tp1_hit, t.be_locked = True, True
+        t.half_booked_pips = max(t.half_booked_pips, _pips(t.direction, t.entry, t.tp1))
         lock_tp1 = round(t.entry - 2.5 if sell else t.entry + 2.5, 2)
         if (sell and lock_tp1 < t.sl) or ((not sell) and lock_tp1 > t.sl):
             t.sl = lock_tp1
@@ -102,7 +108,7 @@ def step_trade(t: SimTrade, high: float, low: float) -> Optional[Dict[str, Any]]
 
 def _close(t: SimTrade, exit_px: float, outcome: str) -> Dict[str, Any]:
     runner = _pips(t.direction, t.entry, exit_px)
-    tp1_pips = _pips(t.direction, t.entry, t.tp1)
+    tp1_pips = t.half_booked_pips if t.half_booked_pips > 0 else _pips(t.direction, t.entry, t.tp1)
     pips = round(0.5 * tp1_pips + 0.5 * runner, 1) if t.tp1_hit else round(runner, 1)
     pips = round(pips - SPREAD_PIPS, 1)        # trading cost: every trade pays the spread once
     if t.tp1_hit and outcome == "BREAK_EVEN" and pips > 0:

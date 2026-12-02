@@ -31,6 +31,7 @@ class ActiveTrade(BaseModel):
     is_be_locked: bool
     tp1_price: float
     is_tp1_hit: bool
+    half_booked_pips: float = 0.0
     tp2_price: float
     lot_size: float = 0.01
     floating_pips: float
@@ -165,22 +166,26 @@ class TradeManager:
         if trade.floating_pips > trade.peak_pips_profit:
             trade.peak_pips_profit = trade.floating_pips
 
-        # Meraj: at +50 pips move SL to entry (break-even lock)
+        # Meraj: at +50 pips move SL to entry AND book 50% scalp profit
         if not trade.is_be_locked and trade.floating_pips >= settings.BREAK_EVEN_PIPS:
             trade.sl_price = trade.entry_price
             trade.is_be_locked = True
             trade.status = "RUNNING_RISK_FREE"
+            if not trade.is_tp1_hit:
+                trade.is_tp1_hit = True
+                trade.half_booked_pips = max(trade.half_booked_pips, settings.BREAK_EVEN_PIPS)
 
         # Check TP1 Hit (50% Partial Bank + lock +25 pips)
-        if not trade.is_tp1_hit:
-            if (trade.direction == "SELL" and current_price <= trade.tp1_price) or \
-               (trade.direction == "BUY" and current_price >= trade.tp1_price):
-                trade.is_tp1_hit = True
-                trade.is_be_locked = True
-                lock_tp1 = round(trade.entry_price - 2.5 if trade.direction == "SELL" else trade.entry_price + 2.5, 2)
-                better = lock_tp1 < trade.sl_price if trade.direction == "SELL" else lock_tp1 > trade.sl_price
-                if better:
-                    trade.sl_price = lock_tp1
+        if (trade.direction == "SELL" and current_price <= trade.tp1_price) or \
+           (trade.direction == "BUY" and current_price >= trade.tp1_price):
+            trade.is_tp1_hit = True
+            trade.is_be_locked = True
+            tp1_dist = abs(trade.entry_price - trade.tp1_price) * 10
+            trade.half_booked_pips = max(trade.half_booked_pips, tp1_dist)
+            lock_tp1 = round(trade.entry_price - 2.5 if trade.direction == "SELL" else trade.entry_price + 2.5, 2)
+            better = lock_tp1 < trade.sl_price if trade.direction == "SELL" else lock_tp1 > trade.sl_price
+            if better:
+                trade.sl_price = lock_tp1
 
         # Active Risk Trail: after TP1, lock +25 pips for every extra +25p of move; SL only ever improves
         if trade.is_tp1_hit:
@@ -231,7 +236,8 @@ class TradeManager:
             runner_pips = (exit_price - trade.entry_price) * 10
             tp1_pips = (trade.tp1_price - trade.entry_price) * 10
         if trade.is_tp1_hit:
-            exact_pips = round((0.5 * tp1_pips) + (0.5 * runner_pips), 1)
+            booked = trade.half_booked_pips if trade.half_booked_pips > 0 else tp1_pips
+            exact_pips = round((0.5 * booked) + (0.5 * runner_pips), 1)
             if outcome == "BREAK_EVEN" and exact_pips > 0:
                 outcome = "WIN"
         else:
