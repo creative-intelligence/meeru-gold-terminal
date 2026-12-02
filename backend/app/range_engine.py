@@ -4,6 +4,7 @@ from datetime import datetime, timezone, timedelta
 import logging
 
 from .live_market import live_market
+from .clock import now_pkt as _clock_now_pkt
 
 logger = logging.getLogger(__name__)
 PKT_TZ = timezone(timedelta(hours=5))
@@ -81,7 +82,7 @@ class RangeEngine:
 
     @staticmethod
     def _today_start_ms_pkt() -> int:
-        now_pkt = datetime.now(PKT_TZ)
+        now_pkt = _clock_now_pkt()
         midnight_pkt = now_pkt.replace(hour=0, minute=0, second=0, microsecond=0)
         return int(midnight_pkt.timestamp() * 1000)
 
@@ -313,6 +314,47 @@ class RangeEngine:
                                 distance_pips=round((mid - current_price) * 10, 1),
                             ))
 
+                    # Hidden Base (HB) + full wick zone on 4H / 1H before displacement
+                    if rank >= 3 and (cur["high"] - cur["low"]) > 0.2 and cur_body <= 0.45 * (cur["high"] - cur["low"]):
+                        if nxt["close"] < nxt["open"] and nxt_body >= max(cur_body * 1.8, min_ob_disp * 1.15):
+                            hi = round(cur["high"], 2)
+                            lo = round(cur["low"], 2)
+                            if not any(c["close"] > hi for c in after):
+                                taps = sum(1 for c in after if c["high"] >= lo and c["low"] <= hi)
+                                mid = round((hi + lo) / 2, 2)
+                                ob_fvg_candidates.append(KeyInstitutionalPoint(
+                                    label=f"{tf_name} Bearish HB + Wick ({grade})",
+                                    kind="HB_SUPPLY",
+                                    timeframe=tf_name,
+                                    priority_rank=rank,
+                                    tf_grade=f"{tf_name} {grade}",
+                                    price=mid,
+                                    zone_high=hi,
+                                    zone_low=lo,
+                                    touches=taps,
+                                    status="FRESH" if taps == 0 else "TESTED",
+                                    distance_pips=round((mid - current_price) * 10, 1),
+                                ))
+                        elif nxt["close"] > nxt["open"] and nxt_body >= max(cur_body * 1.8, min_ob_disp * 1.15):
+                            hi = round(cur["high"], 2)
+                            lo = round(cur["low"], 2)
+                            if not any(c["close"] < lo for c in after):
+                                taps = sum(1 for c in after if c["low"] <= hi and c["high"] >= lo)
+                                mid = round((hi + lo) / 2, 2)
+                                ob_fvg_candidates.append(KeyInstitutionalPoint(
+                                    label=f"{tf_name} Bullish HB + Wick ({grade})",
+                                    kind="HB_DEMAND",
+                                    timeframe=tf_name,
+                                    priority_rank=rank,
+                                    tf_grade=f"{tf_name} {grade}",
+                                    price=mid,
+                                    zone_high=hi,
+                                    zone_low=lo,
+                                    touches=taps,
+                                    status="FRESH" if taps == 0 else "TESTED",
+                                    distance_pips=round((mid - current_price) * 10, 1),
+                                ))
+
         # Keep strongest HTF OBs & FVGs first (4H > 1H > 30M > 15M), preferring fresh and nearest, max 5 zones
         ob_fvg_candidates.sort(key=lambda z: (z.priority_rank, 1 if z.status == "FRESH" else 0, -abs(z.distance_pips)), reverse=True)
         for cand in ob_fvg_candidates:
@@ -416,7 +458,7 @@ class RangeEngine:
             current_price = live_market.get_live_price()
 
         today_ms = cls._today_start_ms_pkt()
-        date_label = datetime.now(PKT_TZ).strftime("%a, %d %b %Y • PKT")
+        date_label = _clock_now_pkt().strftime("%a, %d %b %Y • PKT")
 
         c_4h = live_market.get_intraday_candles("4h", limit=24)
         c_1h_all = live_market.get_intraday_candles("1h", limit=28)
