@@ -399,8 +399,8 @@ class MeirajStrategyEngine:
                 soft_reject = f"GRADE_TOO_LOW: {grade} is below the minimum {settings.MIN_GRADE}"
             elif settings.ALLOWED_SESSIONS.upper() != "ALL" and session["name"] not in [x.strip() for x in settings.ALLOWED_SESSIONS.split(",")]:
                 soft_reject = f"SESSION_NOT_ALLOWED: {session['name']} is not in the allowed sessions"
-            elif not session["in_kill_zone"] and grade != "A_PLUS":
-                soft_reject = "OFF_KILL_ZONE: outside London/NY kill zones only A+ setups are allowed"
+            elif not session["in_kill_zone"] and not (grade == "A_PLUS" and getattr(cand["poi"] if cand else poi, "timeframe", "") == "4H"):
+                soft_reject = "OFF_KILL_ZONE: outside London/NY kill zones only 4H A+ setups are allowed"
             elif session["name"] == "ASIAN_KZ" and grade == "B":
                 soft_reject = "ASIAN_CHOP_FILTER: Grade B setups skipped in low-volume Asian session (only A / A+ allowed)"
             elif rr < settings.MIN_RR:

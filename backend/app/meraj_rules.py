@@ -68,7 +68,7 @@ def grade_poi(poi: Optional[Any], key_points: List[Any], direction: str, htf_ali
         if has_overlap("FVG_"):
             notes.append("+ overlapping FVG (strongest)")
         return "A_PLUS", notes
-    if htf_aligned and is_ob and tf in ("4H", "1H", "30M") and kind.endswith(side):
+    if htf_aligned and is_ob and tf in ("4H", "1H") and kind.endswith(side):
         return "A_PLUS", [f"{tf} trend-continuation OB/HB inside aligned {direction} trend"]
     if tf == "4H" and is_fvg and has_overlap("OB_"):
         return "A_PLUS", ["4H FVG overlapping an Order Block"]
