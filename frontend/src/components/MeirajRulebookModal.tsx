@@ -53,8 +53,8 @@ export const MeirajRulebookModal: React.FC<ModalProps> = ({ isOpen, onClose }) =
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Sells at Range Top / Premium, Buys at Range Bottom / Discount (no mid-range chop). When no full 15M/30M/1H range exists, mark the <b>5M Internal Range</b> inside current price action and trade edge-to-edge.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750">
-                <b className="text-gold-600 dark:text-gold-400">Gate 4: Liquidity Sweep</b>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Obvious BSL (equal highs) or SSL (equal lows) must be swept first to fuel order flow.</p>
+                <b className="text-gold-600 dark:text-gold-400">Gate 4: Liquidity Sweep &amp; 3rd-Tap Equal Highs/Lows</b>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Obvious BSL/SSL must be swept first. After 2 Equal Highs, the 3rd Equal High sweep triggers a strong dump (and after 2 Equal Lows, the 3rd Equal Low sweep triggers a strong pump).</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-institutional-850 border border-slate-200 dark:border-institutional-750">
                 <b className="text-gold-600 dark:text-gold-400">Gate 5: OB &amp; FVG Hierarchy (HTF &gt; LTF)</b>

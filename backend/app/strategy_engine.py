@@ -201,10 +201,14 @@ class MeirajStrategyEngine:
                 lv += [c["high"] for c in c1h_all[-40:-1]] + [c["low"] for c in c1h_all[-40:-1]]
             # POI = HTF levels only (OB/HB zones, S/R, HTF range edges and wicks). The LTF range's own edges are NOT POI,
             # otherwise the POI check always passes against itself.
+            # Meraj: an OB / HB reacts ONCE - after its first tap it is only a caution, not a POI. FVGs and S/R levels can be
+            # respected many times on the HTF, so they stay valid after tests.
+            _poi_pts = [kp for kp in ranges.key_points
+                        if not (kp.kind.startswith("OB_") or kp.kind.startswith("HB_")) or kp.status == "FRESH"]
             poi_lv = (
-                [kp.price for kp in ranges.key_points]
-                + [kp.zone_high for kp in ranges.key_points]
-                + [kp.zone_low for kp in ranges.key_points]
+                [kp.price for kp in _poi_pts]
+                + [kp.zone_high for kp in _poi_pts]
+                + [kp.zone_low for kp in _poi_pts]
                 + [ranges.htf_range.range_top, ranges.htf_range.range_bottom, ranges.htf_range.wick_high_bsl, ranges.htf_range.wick_low_ssl]
             )
             v2 = meraj_range.evaluate(direction, c15_all[:-1], c30_all[:-1], c1h_all[:-1], candles_5m, lv, live_px, poi_levels=poi_lv)
@@ -360,6 +364,11 @@ class MeirajStrategyEngine:
             rngs = [c["high"] - c["low"] for c in closed5[-21:-1]] or [0.0]
             avg_rng = sum(rngs) / max(len(rngs), 1)
             c15c = closed_15m[-14:-2] if len(closed_15m) >= 4 else closed_15m
+            # 3rd-Tap Equal Highs -> Dump / 3rd-Tap Equal Lows -> Pump
+            c15_prior = closed_15m[-24:-2] if len(closed_15m) >= 6 else closed_15m
+            eqh_cluster = [c["high"] for c in c15_prior if abs(c["high"] - recent_5m_high) <= 2.2]
+            eql_cluster = [c["low"] for c in c15_prior if abs(c["low"] - recent_5m_low) <= 2.2]
+            triple_equal_tap = (len(eqh_cluster) >= 2) if direction == "SELL" else (len(eql_cluster) >= 2)
             ctx = {
                 "m30_bias": m30_info.get("bias", ""), "m15_bias": m15_info.get("bias", ""),
                 "grade": grade, "grade_notes": grade_notes,
@@ -369,6 +378,7 @@ class MeirajStrategyEngine:
                 "swing_high_15m": max((c["high"] for c in c15c), default=0.0), "swing_low_15m": min((c["low"] for c in c15c), default=0.0),
                 "sweep_extreme": recent_5m_high if direction == "SELL" else recent_5m_low,
                 "rejection_wick": (("SHOOTING" in c_eval_1.candle_type) if direction == "SELL" else ("HAMMER" in c_eval_1.candle_type)),
+                "triple_equal_tap": triple_equal_tap,
                 "in_kill_zone": session["in_kill_zone"],
                 "calm": (c5_closed_1["high"] - c5_closed_1["low"]) <= 2.5 * max(avg_rng, 0.01),
                 "rr": rr,
